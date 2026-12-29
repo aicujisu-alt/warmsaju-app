@@ -136,7 +136,7 @@ private fun block(s: Sheet, b: Block) {
             b.items.forEach { s.text("${it.k}: ${it.v}" + mark(it.varies), before = 3f) }
         }
         is Block.Decades -> b.items.forEach { d ->
-            subheading(s, "${d.head.substringBefore(" · ")} · ${d.verdict}${if (d.now) " · 지금" else ""}" + mark(d.varies))
+            subheading(s, listOf(d.head.substringBefore(" · "), d.verdict, if (d.now) "지금" else "").filter { it.isNotEmpty() }.joinToString(" · ") + mark(d.varies))
             if (d.s.isNotEmpty()) s.text(styled(d.s), before = 3f)
             s.text((listOf(d.ganzhi, d.basis) + d.head.split(" · ").drop(1)).joinToString(" · "), 9f, SUB, before = 2f)
         }

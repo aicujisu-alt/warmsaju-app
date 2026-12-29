@@ -136,7 +136,7 @@ test("경계에 태어나면 달라지는 글자를 함께 보인다", () => {
 
 test("계산 근거가 시계 시각부터 순서대로 이어진다", () => {
   const { basis } = toView({ year: 1987, month: 6, day: 12, hour: 14, minute: 30, gender: "여", calendar: "lunar", leap: true, longitude: 129.08 }, new Date(NOW)).view;
-  assert.deepEqual(basis.slice(0, 4).map((x) => x.v), ["음력 1987년 윤6월 12일 → 양력 1987년 8월 6일", "14:30", "서머타임 −60분, 지역 보정 −24분 (동경 129.08도)", "13:06"]);
+  assert.deepEqual(basis.slice(0, 4).map((x) => x.v), ["음력 1987년 윤6월 12일 → 양력 1987년 8월 6일", "14:30", "서머타임 −60분, 지역 보정 −23분 41초 (동경 129.08도)", "13:06:19"]);
 });
 
 // 엔진 없이 육십갑자를 날수로 세어 얻은 값. 엔진이 바뀌어도 이 값은 바뀌면 안 된다.

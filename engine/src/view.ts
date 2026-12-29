@@ -87,7 +87,7 @@ function viewBlocks(b: Block): ViewBlock[] {
     case "p": return paragraphs(b.s).map((x) => ({ k: "p", ...x }));
     case "list": return b.items.map((t) => ({ k: "p", h: "", s: [{ t }] }));
     case "cards": return [b];
-    case "decades": return [{ k: "decades", items: b.items.map(({ age: _, ...d }) => d) }];
+    case "decades": return [{ k: "decades", items: b.items.map(({ age: _, ...d }) => ({ ...d, verdict: /[가-힣]/.test(d.verdict) ? d.verdict : "" })) }]; // 어린 시절은 길흉을 매기지 않아 '—'이다.
     case "years": return [{ k: "years", title: b.title, items: b.items.map((y) => {
       const m = /^할 일 — (.*?)(?: 결정하기 좋은 때 — (.*?)\.?)?$/.exec(y.todo);
       if (!m) throw new Error(`할 일의 꼴이 다르다: ${y.todo}`);
@@ -221,11 +221,13 @@ function basis(input: Input, r: SajuResult, now: Date): Card[] {
     const steps = [`${wall(fromMs(clock))}`];
     const dst = Math.round((clock - standard) / 60_000);
     if (dst) steps.push(`서머타임 ${dst > 0 ? "−" : "+"}${Math.abs(dst)}분`);
-    const local = Math.round(lmt.offsetMinutes);
-    steps.push(`지역 보정 ${local < 0 ? "−" : "+"}${Math.abs(local)}분`);
+    // 분에서 끊으면 '9:30 − 32분 = 8:57'처럼 어긋나 보인다. 초까지 적는다.
+    const local = Math.round(lmt.offsetMinutes * 60);
+    const second = Math.abs(local) % 60;
+    steps.push(`지역 보정 ${local < 0 ? "−" : "+"}${Math.floor(Math.abs(local) / 60)}분${second ? ` ${second}초` : ""}`);
     add("시계 시각", steps[0]);
     add("보정", `${steps.slice(1).join(", ")} (동경 ${lmt.longitude}도${lmt.standardLongitude === 135 ? "" : `, 당시 표준시 ${lmt.standardLongitude}도 기준`})`);
-    add("계산에 쓴 시각", `${lmt.day === solar.day ? "" : `${lmt.month}월 ${lmt.day}일 `}${wall(lmt)}`);
+    add("계산에 쓴 시각", `${lmt.day === solar.day ? "" : `${lmt.month}월 ${lmt.day}일 `}${wall(lmt)}${second ? `:${String((60 + Math.sign(local) * second) % 60).padStart(2, "0")}` : ""}`);
   }
   const birth = new Date(utc);
   const [prev, next] = [false, true].map((f) => resolveNearestMajorSolarTermUTC(birth, f));

@@ -136,7 +136,7 @@ private fun DecadeList(items: List<Decade>) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text(head[0], style = Type.bar, color = if (past) palette.sub else palette.title)
                 Text(head[1], style = Type.small, color = palette.sub)
-                VerdictTag(d.verdict)
+                if (d.verdict.isNotEmpty()) VerdictTag(d.verdict)
                 if (d.now) Text("지금", style = Type.label, color = palette.accent)
                 if (d.varies) VariesTag()
             }
