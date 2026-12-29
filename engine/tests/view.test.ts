@@ -60,7 +60,7 @@ test("어른이고 시각을 알면 정해 둔 까닭 말고는 빠지는 문장
   for (const { p, now, view, edits, base } of RUNS) if (!view.minor && p.hour !== undefined) {
     seen++;
     const why = new Set(edits.filter((e) => !e.to).map((e) => e.why));
-    for (const w of why) assert(["90세 이후 주의 구간", "90세 이후 구간", "건강 조언과 부딪히는 권유", ...(p.situation ? ["처지에 맞춘 말"] : [])].includes(w), `${say(p, now)} ${w}`);
+    for (const w of why) assert(["90세 이후 주의 구간", "90세 이후 구간", "85세 이후 건강 구간", "건강 조언과 부딪히는 권유", ...(p.situation ? ["처지에 맞춘 말"] : [])].includes(w), `${say(p, now)} ${w}`);
     for (const n of base.notices.filter((x) => !x.startsWith("태어난 시각이 절기"))) assert(view.checks.some((c) => c.text === tone(n)), n);
   }
   assert(seen > 200);
@@ -157,9 +157,44 @@ test("시기와 흐름은 계산 용어가 아니라 생활 이야기로 말한�
 test("아이의 풀이에는 어른의 생활이 나오지 않는다", () => {
   for (const { p, now, view } of RUNS) if (view.minor) {
     const text = view.parts.filter((x) => x !== timing(view)).map((x) => join(x.aha) + x.sections.flatMap((s) => s.blocks).map(viewText).join("\n")).join("\n");
-    const bad = /.{0,30}(이성·사교|출장|과로|검진|마감|자격증|연수 하나|신살|당신).{0,20}/.exec(text);
+    const bad = /.{0,30}(이성·사교|출장|과로|검진|마감|자격증|연수 하나|신살|당신|돈이 얽히는|빌려주고|삼재|한판 크게|배포|아랫사람|조직|직장|전문성|통장).{0,20}/.exec(text);
     assert(!bad, `${say(p, now)}\n${bad?.[0]}`);
     assert(view.parts[0].aha.length);
+  }
+});
+
+test("조심할 10년 안의 순조로운 해에는 두 흐름을 잇는 말이 붙는다", () => {
+  let seen = 0;
+  for (const { p, now, view, base } of RUNS) if (!view.minor && p.hour !== undefined) {
+    const blocks = timing(view).sections.flatMap((s) => s.blocks), rows = blocks.flatMap((b) => (b.k === "years" ? b.items : []));
+    const hard = base.r.daeun.list.filter((d) => d.fortune.verdict === "흉");
+    const within = rows.filter((y) => { const a = Number(/\((\d+)세\)/.exec(y.year)![1]); return y.verdict === "순조" && hard.some((d) => a >= d.startAge && a <= d.endAge); });
+    assert.equal(rows.filter((y) => y.todo.includes("숨통이 트여요")).length, within.length ? 1 : 0, say(p, now));
+    if (!within.length || view.age > 85) continue; // 아흔 넘어 시작하는 10년은 칸이 없다.
+    seen++;
+    assert(blocks.some((b) => (b.k === "p" && /숨통이 트여요\. 꼭 정할 일은/.test(join(b.s))) || (b.k === "decades" && b.items.some((d) => /숨통이 트여요\. 꼭 정할 일은/.test(join(d.s))))), say(p, now));
+  }
+  assert(seen > 50, String(seen));
+});
+
+test("지나온 10년 칸은 모두 글이 있고, 계약·운전 주의는 일흔다섯 전까지만 한다", () => {
+  for (const { p, now, view } of RUNS) for (const b of timing(view).sections.flatMap((s) => s.blocks)) if (b.k === "decades") for (const d of b.items) {
+    assert(d.s.length, `${say(p, now)} ${d.head}`);
+    if (parseInt(d.head) >= 75) assert(!/운전|보증|큰 계약/.test(join(d.s)), `${say(p, now)} ${join(d.s)}`);
+  }
+});
+
+test("음력 섣달에 태어나도 나이는 양력 생일로 센다", () => {
+  const { view } = toView({ year: 1990, month: 12, day: 20, hour: 10, gender: "남", calendar: "lunar", longitude: 126.98 }, new Date(NOW));
+  assert.equal(view.basis[0].v, "음력 1990년 12월 20일 → 양력 1991년 2월 4일");
+  const rows = timing(view).sections.flatMap((s) => s.blocks).flatMap((b) => (b.k === "years" ? b.items : []));
+  assert.equal(rows[0].year, "2027년(36세)");
+});
+
+test("지나온 해의 답은 생활의 말이고, 근거는 따로 있다", () => {
+  for (const { p, now, view } of RUNS) for (const q of view.past) {
+    assert(!/[一-龥]|자리와 정면|기운이/.test(q.why), `${say(p, now)} ${q.why}`);
+    assert(/[一-龥]{2}/.test(q.basis), `${say(p, now)} ${q.basis}`);
   }
 });
 

@@ -7,7 +7,7 @@ export type Span = { t: string; b?: true };
 export type Card = { k: string; v: string };
 export type Decade = { age: string; head: string; ganzhi: string; now: boolean; verdict: string; basis: string; s: Span[] };
 export type YearRow = { year: string; name: string; topic: string; todo: string; watch: string; basis: string };
-export type MonthRow = { month: string; range: string; ganzhi: string; tenGod: string; stage: string; verdict: string };
+export type MonthRow = { month: string; range: string; ganzhi: string; tenGod: string; stage: string; verdict: string; say?: string };
 export type Block =
   | { k: "p"; s: Span[] }
   | { k: "cards"; title: string; items: Card[] }

@@ -2,15 +2,17 @@
 import { calculateSaju } from "../../../warmsaju/src/calculate.ts";
 import { STEM_WIT } from "../../../warmsaju/src/core-frame.ts";
 import { tieredVerdictLabel } from "../../../warmsaju/src/html.ts";
+import { TEN_GOD_GROUP_NOTE } from "../../../warmsaju/src/constants.ts";
 import { deriveElementGroups } from "../../../warmsaju/src/fortune.ts";
 import { resolveNearestMajorSolarTermUTC } from "../../../warmsaju/src/manse.ts";
 import { gongmangState } from "../../../warmsaju/src/report-content.ts";
-import type { PillarKey, SajuInput, SajuResult } from "../../../warmsaju/src/types.ts";
+import type { PastHighlight, PillarKey, SajuInput, SajuResult } from "../../../warmsaju/src/types.ts";
 import { adapt, ELEMENT_NAME, isMinor, STEM_ELEMENT, type Edit } from "./policy.ts";
 import { toReport, type Block, type Card, type Decade, type MonthRow, type Part, type Report, type Span, type YearRow } from "./report.ts";
 import { join, lines, sentenceRanges, sentences, slice } from "./spans.ts";
 import { decision, tell } from "./story.ts";
-import { HABIT, MONTH } from "./story-text.ts";
+import { BRIDGE, CHILD, HABIT, HABIT_CHILD, ING, ING_CHILD, PAST, PAST_WITH } from "./story-text.ts";
+import { josa } from "../../../warmsaju/src/text.ts";
 import { toneAll } from "./tone.ts";
 
 type Varies = { varies?: true };
@@ -21,7 +23,7 @@ export type ViewBlock =
   | { k: "years"; title: string; items: (Omit<YearRow, "todo" | "name"> & { todo: string; when: string; verdict: string } & Varies)[] }
   | { k: "months"; title: string; items: (Omit<MonthRow, "month"> & { say: string; now: boolean } & Varies)[] };
 export type ViewSection = { name: string; title: string; blocks: ViewBlock[] } & Varies;
-export type ViewPart = { title: string; preview: string; previewVaries: boolean; aha: Span[]; ahaVaries: boolean; sections: ViewSection[] };
+export type ViewPart = { title: string; bridge: string; preview: string; previewVaries: boolean; aha: Span[]; ahaVaries: boolean; sections: ViewSection[] };
 export type Check = { title: string; text: string; options: { label: string; ganzhi: string }[] };
 
 type Input = SajuInput & { year: number; month: number; day: number };
@@ -47,11 +49,14 @@ export type Built = { input: Input; r: SajuResult; report: Report; parts: Part[]
 // unknown은 시각을 모르는 사람의 풀이를 열두 시각으로 나누어 계산하는 중이라는 뜻이다.
 export function build(input: Input, now: Date, unknown = false): Built {
   let r = calculateSaju({ ...input, applyLocalMeanTime: true, now });
+  // 엔진은 해마다의 나이를 입력한 해로 센다. 음력 섣달생은 한 살이 어긋나므로 양력 날짜로 넘긴다.
+  const born = input.calendar === "lunar" ? { ...input, ...r.normalized.solar, calendar: "solar" as const, leap: false } : input;
+  const again = (more: object) => calculateSaju({ ...born, applyLocalMeanTime: true, now, ...more });
+  if (born.year !== input.year) r = again({});
   // 65세 이상이 하는 일을 적지 않았으면 이직·승진 대신 쉬는 사람의 문구를 쓴다.
-  if (r.currentAge >= 65 && !input.situation?.work)
-    r = calculateSaju({ ...input, applyLocalMeanTime: true, now, situation: { ...input.situation, work: "은퇴·쉬는 중" } });
+  if (r.currentAge >= 65 && !input.situation?.work) r = again({ situation: { ...input.situation, work: "은퇴·쉬는 중" } });
   // 아이에게는 결혼·자녀·일 입력이 뜻이 없다.
-  if (isMinor(r) && input.situation) r = calculateSaju({ ...input, applyLocalMeanTime: true, now, situation: undefined });
+  if (isMinor(r) && input.situation) r = again({ situation: undefined });
   const report = toReport(r);
   const notices: string[] = [];
   const parts = report.parts.map((p) => ({ ...p, sections: p.sections.map((s) => ({ ...s, blocks: s.blocks.filter((b) => {
@@ -105,8 +110,7 @@ function viewBlocks(b: Block): ViewBlock[] {
       return { ...y, todo: m[1], when: m[2] ?? "", watch: y.watch.replace(/^살필 것 — /, ""), basis: basis.slice(0, -1).join(" · "), verdict: label(basis.at(-1)!) };
     }) }];
     case "months": return [{ k: "months", title: b.title, items: b.items.map(({ month: _, ...m }, i) => {
-      const verdict = label(m.verdict);
-      return { ...m, verdict, range: longRange(m.range), say: MONTH[m.tenGod][verdict === "순조" ? 0 : verdict === "무난" ? 1 : 2], now: i === 0 };
+      return { ...m, verdict: label(m.verdict), range: longRange(m.range), say: m.say!, now: i === 0 };
     }) }];
   }
 }
@@ -115,15 +119,15 @@ const paragraphText = (p: ViewPart) => p.sections.flatMap((s) => s.blocks).flatM
 const PREVIEW: Record<string, (p: ViewPart) => string> = {
   "나라는 사람": (p) => p.sections[0].title, // 여는 문장은 요약 맨 위에 이미 나온다.
   "몸과 마음": () => "지금 나이대에 먼저 챙길 것",
-  "운을 여는 습관": (p) => join(paragraphText(p).find((b) => b.h === "오늘부터 하나만")!.s),
+  "운을 여는 습관": (p) => `${/([가-힣]+\(.\)) 기운/.exec(paragraphText(p).map((b) => join(b.s)).join("\n"))![1]} 기운을 채우는 하루 한 가지`,
   "때": () => "10년 단위 흐름과 앞으로 12개월",
   "풀이 근거": (p) => /한 줄로 묶으면, (.*?\.)/.exec(paragraphText(p).map((b) => join(b.s)).join("\n"))![1],
 };
 const preview = (p: ViewPart): string =>
   p.aha.length && p.title !== "나라는 사람" ? join(sentences(p.aha)[0]) : PREVIEW[p.title]?.(p) ?? p.sections[0].title;
 
-const viewParts = (parts: Part[]): ViewPart[] => parts.map((p) => {
-  const part: ViewPart = { title: p.title, preview: "", previewVaries: false, aha: p.aha, ahaVaries: false, sections: p.sections.map(({ name, title, blocks }) => ({ name, title, blocks: blocks.flatMap(viewBlocks) })) };
+const viewParts = (parts: Part[], minor: boolean): ViewPart[] => parts.map((p) => {
+  const part: ViewPart = { title: p.title, bridge: BRIDGE[p.title]?.[minor ? 1 : 0] ?? "", preview: "", previewVaries: false, aha: p.aha, ahaVaries: false, sections: p.sections.map(({ name, title, blocks }) => ({ name, title, blocks: blocks.flatMap(viewBlocks) })) };
   part.preview = preview(part);
   if (!part.preview) throw new Error(`미리보기가 비었다: ${p.title}`);
   return part;
@@ -153,8 +157,15 @@ const NEEDS_TIME = "여기는 태어난 시각을 알아야 말할 수 있어요
 function markVaries(parts: ViewPart[], others: ViewPart[][], edits: Edit[]) {
   const split = (n: number) => n < 8;
   const silence = (from: string) => { edits.push({ why: "시각 모름", from, to: "" }); };
+  const heads = new Map<ViewBlock, string>(), silent = new Set<string>();
   parts.forEach((p, i) => {
     const timing = p.title === "때";
+    // 여는 글은 열두 시각에서 가장 많이 나온 것을 쓴다.
+    if (!timing) {
+      const all = others.map((o) => o[i]), n = (o: ViewPart) => all.filter((x) => join(x.aha) === join(o.aha)).length;
+      const top = all.reduce((a, o) => (n(o) > n(a) ? o : a), p);
+      if (join(top.aha) !== join(p.aha)) { edits.push({ why: "시각 모름", from: join(p.aha), to: join(top.aha) }); p.aha = top.aha; p.preview = preview(p); }
+    }
     p.previewVaries = others.some((o) => o[i].preview !== p.preview);
     p.ahaVaries = others.some((o) => join(o[i].aha) !== join(p.aha));
     if (timing && p.aha.length && split(others.filter((o) => loose(join(o[i].aha)) === loose(join(p.aha))).length)) {
@@ -170,6 +181,29 @@ function markVaries(parts: ViewPart[], others: ViewPart[][], edits: Edit[]) {
       const exact = sets((b) => (b.k === "p" ? [key(b)] : b.k === "decades" ? b.items.map(loose) : b.items.map(key)));
       const same = sets((b) => (b.k === "p" ? [loose(join(b.s))] : []));
       const verdict = sets((b) => (b.k === "decades" ? b.items.map((d) => loose(d.ganzhi) + d.verdict) : b.k === "years" ? b.items.map((y) => y.year + y.verdict) : b.k === "months" ? b.items.map((m) => m.range + m.verdict) : []));
+      // 때가 아닌 장에서는 열두 시각의 절반도 안 되는 문단을 뺀다. 장이 비면 그대로 두고 표시만 붙인다.
+      // 세 줄로 남기는 마무리는 한 줄도 빼지 않는다. 첫 줄은 가장 많이 나온 것으로, 둘째 줄은 표에서 비운 해라면 함께 비운다.
+      if (p.title === "마무리") s.blocks.forEach((b, j) => {
+        if (b.k !== "p") return;
+        const from = join(b.s);
+        if (from.startsWith("①")) {
+          const row = blocks.flatMap((bs) => { const x = bs[j]; return x?.k === "p" ? [x.s] : []; }), n = (x: Span[]) => row.filter((o) => join(o) === join(x)).length;
+          b.s = row.reduce((a, o) => (n(o) > n(a) ? o : a), b.s);
+        } else if (from.startsWith("②") && silent.has(/(\d{4})년: /.exec(from)?.[1] ?? "")) b.s = [{ t: "② 앞으로 3년, 이것 하나 — 태어난 시각을 알면 하나로 좁혀 말할 수 있어요." }];
+        if (join(b.s) !== from) edits.push({ why: "시각 모름", from, to: join(b.s) });
+      });
+      else if (!timing && p.title !== "풀이 근거") {
+        const rare = (b: ViewBlock) => b.k === "p" && b.s.length > 0 && exact(key(b)) < 6, left = s.blocks.filter((b) => !rare(b));
+        if (left.some((b) => b.k !== "p" || b.s.length)) {
+          s.blocks.forEach((b, j) => {
+            if (b.k !== "p" || !rare(b)) return;
+            silence(b.h + join(b.s));
+            const next = s.blocks[j + 1]; // 소제목은 이어지는 문단이 물려받는다.
+            if (b.h && next?.k === "p" && !next.h && next.s.length && !rare(next)) heads.set(next, b.h);
+          });
+          s.blocks = left;
+        }
+      }
       for (const b of s.blocks) {
         if (b.k === "p") {
           if (!b.s.length || exact(key(b)) === 12) continue;
@@ -183,15 +217,16 @@ function markVaries(parts: ViewPart[], others: ViewPart[][], edits: Edit[]) {
         else if (b.k === "years") b.items.forEach((y) => {
           if (exact(key(y)) === 12) return;
           y.varies = true;
-          if (split(verdict(y.year + y.verdict))) { silence(y.todo); silence(y.watch); Object.assign(y, { todo: "이 해가 순조로울지는 태어난 시각을 알아야 말할 수 있어요.", watch: "", verdict: "" }); delete y.varies; }
+          if (split(verdict(y.year + y.verdict))) { silent.add(y.year.slice(0, 4)); silence(y.todo); silence(y.watch); Object.assign(y, { todo: "이 해가 순조로울지는 태어난 시각을 알아야 말할 수 있어요.", watch: "", verdict: "" }); delete y.varies; }
         });
         else if (b.k === "months") b.items.forEach((m) => { if (exact(key(m)) < 12) { m.varies = true; if (split(verdict(m.range + m.verdict))) { m.verdict = ""; m.say = "태어난 시각을 알아야 말할 수 있어요"; delete m.varies; } } });
         else b.items.forEach((x) => { if (exact(key(x)) < 12) (x as Varies).varies = true; });
       }
       // 같은 안내를 잇달아 되풀이하지 않는다.
-      const silent = (b?: ViewBlock) => b?.k === "p" && b.s[0]?.t === NEEDS_TIME;
-      s.blocks = s.blocks.filter((b, j) => !(silent(b) && b.k === "p" && !b.h && silent(s.blocks[j - 1])));
+      const empty = (b?: ViewBlock) => b?.k === "p" && b.s[0]?.t === NEEDS_TIME;
+      s.blocks = s.blocks.filter((b, j) => !(empty(b) && b.k === "p" && !b.h && empty(s.blocks[j - 1])));
       // 절반 넘게 달라지면 하나하나 붙이지 않고 장 제목에 한 번만 붙인다.
+      s.blocks.forEach((b) => { if (b.k === "p" && heads.has(b)) b.h = heads.get(b)!; });
       const all = s.blocks.flatMap((b): Varies[] => (b.k === "p" ? (b.s.length ? [b] : []) : b.items)), marked = all.filter((x) => x.varies);
       if (marked.length > 1 && marked.length * 2 >= all.length) { s.varies = true; marked.forEach((x) => delete x.varies); }
     });
@@ -224,11 +259,11 @@ function checks(base: Built, hours: Built[], need: [string, number][], now: Date
     return null;
   };
 
-  const names = (keys: PillarKey[]) => `${keys.map((k) => PILLAR_PLAIN[k]).join("과 ")}의 글자`;
+  const names = (keys: PillarKey[]) => `${keys.map((k, i) => (i < keys.length - 1 ? josa(PILLAR_PLAIN[k], "과/와") : PILLAR_PLAIN[k])).join(" ")}의 글자`;
   if (unknown) {
     out.push({
       title: "태어난 시각을 몰라요",
-      text: "하루의 열두 시각을 모두 계산해서, 가장 많이 나온 풀이를 적었어요. 시각에 따라 갈리는 곳에는 '시각에 따라 달라요'를 붙였고, 반반으로 갈리는 것은 비워 두었어요."
+      text: "하루의 열두 시각을 모두 계산해서, 여러 시각에 두루 나온 이야기를 적었어요. 시각에 따라 갈리는 곳에는 '시각에 따라 달라요'를 붙였어요. 때의 좋고 나쁨은 열두 번 가운데 여덟 번 넘게 같을 때만 적고, 나머지는 비워 두었어요."
         + (need.length > 1 ? ` 꼭 필요한 기운은 ${ELEMENT_NAME[need[0][0]]} 기운일 가능성이 가장 커요. 열두 시각 가운데 ${TIMES[need[0][1]]} 번이 그랬어요.` : ` 꼭 필요한 기운은 열두 시각 모두 ${ELEMENT_NAME[need[0][0]]} 기운이에요.`)
         + " 시각을 알게 되면 '정보 수정'에서 넣어 주세요.",
       options: [],
@@ -289,13 +324,18 @@ function basis({ input, r }: Built, unknown: boolean, now: Date): Card[] {
     const second = Math.abs(local) % 60;
     steps.push(`지역 보정 ${local < 0 ? "−" : "+"}${Math.floor(Math.abs(local) / 60)}분${second ? ` ${second}초` : ""}`);
     add("시계 시각", steps[0]);
-    add("보정", `${steps.slice(1).join(", ")} (동경 ${lmt.longitude}도${lmt.standardLongitude === 135 ? "" : `, 당시 표준시 ${lmt.standardLongitude}도 기준`})`);
+    add("보정", `${steps.slice(1).join(", ")} (동경 ${lmt.longitude}도${lmt.standardLongitude === 135 ? "" : `, 당시 표준시 ${Math.round(lmt.standardLongitude * 100) / 100}도 기준`})`);
     add("계산에 쓴 시각", `${lmt.day === solar.day ? "" : `${lmt.month}월 ${lmt.day}일 `}${wall(lmt)}${second ? `:${String((60 + Math.sign(local) * second) % 60).padStart(2, "0")}` : ""}`);
+  }
+  if (!unknown) {
+    // 지역 보정을 하지 않는 만세력과 견줄 수 있게, 글자가 달라지면 함께 적는다.
+    const flat = calculateSaju({ ...input, applyLocalMeanTime: false, now }).pillars, diff = (["day", "hour"] as const).filter((k) => flat[k] !== r.pillars[k]);
+    if (diff.length) add("지역 보정 없이 세면", diff.map((k) => `${PILLAR_PLAIN[k]} ${flat[k]}`).join(", "));
   }
   const birth = new Date(utc);
   const [prev, next] = [false, true].map((f) => resolveNearestMajorSolarTermUTC(birth, f));
   const at = (d: Date) => { const c = fromMs(d.getTime() + clockOffset(input, r)); return `${termName(d)} ${kDate(c)} ${wall(c)}`; };
-  add("앞뒤 절기", `${at(prev)}\n${at(next)}\n태어난 때의 시계 기준, 몇 분 다를 수 있어요`);
+  add("앞뒤 절기", `${at(prev)}\n${at(next)}\n태어난 때의 시계 기준, 계산법에 따라 최대 15분쯤 달라요`);
   add("10년 흐름", `${unknown ? "약 " : ""}${r.daeun.startAge}세부터 · ${r.daeun.basis.direction === "forward" ? "순행" : "역행"}`);
   add("풀이 기준일", kDate(fromMs(now.getTime() + 9 * 3600_000)));
   return out;
@@ -311,29 +351,43 @@ function needCell(r: SajuResult): string {
   return [name(first), helps.length && `곁에서 돕는 글자 ${helps.map(name).join(", ")}`, season.length && `계절 균형으로만 보는 글자 ${season.map(name).join(", ")}${season.some((x) => unfavorable.includes(STEM_ELEMENT[x])) ? " (많으면 부담)" : ""}`].filter(Boolean).join("\n");
 }
 
+// 지나온 해: 계산 기록 대신 그해가 어떤 해였는지로 답한다. 근거는 작은 글씨로 따로 둔다.
+function pastRow(h: PastHighlight, q: { year: string; q: string }) {
+  const b = h.basis, bank = PAST[h.age < 20 ? "youth" : "adult"];
+  const note = (g: string) => (h.age < 20 ? { 비겁: "나·친구", 식상: "재주·표현", 재성: "활동·용돈", 관성: "학교·규칙", 인성: "공부" }[g]! : TEN_GOD_GROUP_NOTE[g]);
+  if (h.kind === "전환" && b.type === "기운") return {
+    year: q.year, q: bank.전환[b.group], why: `${(h.age < 20 ? ING_CHILD : ING)[b.group]} 10년이 이때 시작됐어요.`, basis: `새 10년 ${h.daeunGanzhi} · ${note(b.group)} 쪽 기운`,
+  };
+  const kind = h.kind === "밝" ? "밝" : "험";
+  return b.type === "충"
+    ? { year: q.year, q: q.q, why: bank.충[b.pillar] + (h.withDaeun ? PAST_WITH.험 : ""), basis: `${h.seyunGanzhi} · ${PILLAR_PLAIN[b.pillar]} 자리와 부딪힘` }
+    : { year: q.year, q: q.q, why: bank[kind][b.group] + (h.withDaeun ? PAST_WITH[kind] : ""), basis: `${h.seyunGanzhi} · ${note(b.group)} 쪽 기운` };
+}
+
 export function toView(input: Input, now: Date) {
   const unknown = input.hour === undefined;
   const hours = unknown ? everyHour(input, now) : [];
   const { base, need } = unknown ? usual(hours) : { base: build(input, now), need: [] };
   const { r, report } = base;
-  const parts = viewParts(base.parts), edits = [...base.edits];
-  if (unknown) markVaries(parts, hours.map((h) => viewParts(h.parts)), edits);
+  const minor = isMinor(r);
+  const parts = viewParts(base.parts, minor), edits = [...base.edits];
+  if (unknown) markVaries(parts, hours.map((h) => viewParts(h.parts, minor)), edits);
   const differs = (f: (x: Report) => unknown) => hours.some((h) => JSON.stringify(f(h.report)) !== JSON.stringify(f(report)));
   const hour = report.pillars[0];
   const good = decision(r), year = r.seyun.find((x) => x.year === Number(/(\d{4})년은/.exec(report.glance.find((g) => g.k === "지금")!.v)?.[1] ?? r.currentYear));
   const nowLine = report.glance.find((g) => g.k === "지금")!.v.split(" · ").filter((x) => !x.startsWith("다음으로 결정하기"))
     .map((x) => (/^(올해는|\d{4}년은)/.test(x) && year && tieredVerdictLabel(year.fortune) === "유의" ? x.replace("조심할 흐름", "한 번 더 살필 흐름") : x));
-  const minor = isMinor(r);
+  const best = minor ? "새로 시작하기 좋은 때" : "결정하기 좋은 때";
   return {
     edits,
     base,
     view: toneAll({
       alias: report.heroTitle,
-      line: report.heroLine,
+      line: minor ? CHILD.reduce((a, [from, to]) => a.replace(from, to), report.heroLine) : report.heroLine,
       lineVaries: differs((x) => x.heroLine),
       age: r.currentAge,
       minor,
-      notice: minor ? "아이의 사주는 보호자가 먼저 읽어 주세요. 돈과 결혼 이야기는 덜어 냈어요. 어른이 된 뒤에 다시 펼쳐 보세요." : "",
+      notice: minor ? "아이의 사주는 보호자가 먼저 읽어 주세요. 돈과 결혼 이야기는 덜어 냈어요. 아이가 자라며 한 번씩 다시 펼쳐 보세요." : "",
       asOf: kDate(fromMs(now.getTime() + 9 * 3600_000)),
       pillars: report.pillars.map((p) => ({ ...p, empty: p.empty ? (gongmangState(r, p.key) === "풀림" ? "빈자리(풀림)" : "빈자리") : "", unknown: p === hour && unknown, guess: undefined })),
       meNote: report.meNote,
@@ -342,15 +396,17 @@ export function toView(input: Input, now: Date) {
       terms: report.terms.map((t) => ({ k: TERM_KO[t.k] ?? t.k, v: t.k === "용신" ? needCell(r) : t.v === "-" ? "없음" : t.v, varies: differs((x) => x.terms.find((y) => y.k === t.k)?.v) || undefined })),
       me: report.glance.find((g) => g.k === "나는")!.v,
       need: ELEMENT_NAME[needOf(r)],
-      habit: HABIT[needOf(r)],
+      habit: (minor ? HABIT_CHILD : HABIT)[needOf(r)],
       needVaries: differs((x) => x.glance.find((g) => g.k === "꼭 필요한 기운")?.v),
       now: nowLine,
-      next: !good ? "앞으로 열두 달은 큰 결정을 서두르지 않는 편이 좋아요" : good.now ? `지금부터 ${good.to}까지가 결정하기 좋은 때예요` : `다음으로 결정하기 좋은 때는 ${good.range}`,
+      next: !good ? (minor ? "앞으로 열두 달은 새로 벌이기보다 하던 것을 이어 가면 좋아요" : "앞으로 열두 달은 큰 결정을 서두르지 않는 편이 좋아요")
+        : (good.now ? `지금부터 ${good.to}까지가 ${best}예요` : `다음으로 ${best}는 ${good.range}`) + (good.then ? `. 그다음은 ${good.then.replace(new RegExp(`^${/^\d{4}년 /.exec(good.now ? `${base.r.reference.now.slice(0, 4)}년 ` : good.range)?.[0]}`), "")}` : ""),
       nowVaries: differs((x) => x.glance.find((g) => g.k === "지금")?.v),
       checks: checks(base, hours, need, now),
       basis: basis(base, unknown, now),
       // 시각을 모르면 태어난 시를 근거로 한 지난 해는 묻지 않는다.
-      past: report.past.filter((q) => !(unknown && /태어난 시 자리/.test(q.why))).map((q) => ({ ...q, varies: differs((x) => x.past.some((y) => y.year === q.year && y.q === q.q)) || undefined })),
+      past: report.past.map((q, i) => ({ q, h: r.advanced.pastHighlights[i] })).filter(({ h }) => !(unknown && h.basis.type === "충" && h.basis.pillar === "hour"))
+        .map(({ q, h }) => ({ ...pastRow(h, q), varies: differs((x) => x.past.some((y) => y.year === q.year && y.q === q.q)) || undefined })),
       parts: parts.map((p) => ({ ...p, title: (minor ? { "나라는 사람": "어떤 아이일까요" } : { "나라는 사람": "나는 어떤 사람" } as Record<string, string>)[p.title] ?? (p.title === "때" ? "시기와 흐름" : p.title) })),
       closing: minor ? report.closing.replace("당신만의", "아이만의") : report.closing,
       wit: minor || r.currentAge < 20 ? "" : STEM_WIT[r.dayStem][1].split(" — ")[0],
