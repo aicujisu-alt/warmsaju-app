@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,17 +55,18 @@ fun HomeScreen(people: List<Person>, storeBroken: Boolean, onOpen: (Person) -> U
 
 @Composable
 fun DeleteDialog(person: Person, onDismiss: () -> Unit, onConfirm: () -> Unit) =
-    ConfirmDialog("${person.name}님의 사주를 지울까요?", "지나온 해에 답한 내용도 함께 지워지고, 되돌릴 수 없어요.", "삭제", onDismiss, onConfirm)
+    ConfirmDialog("${person.name}님의 사주를 지울까요?", "지나온 해에 답한 내용도 함께 지워지고, 되돌릴 수 없어요.", "삭제", onDismiss, onConfirm = onConfirm)
 
 @Composable
 private fun PersonCard(p: Person, onOpen: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
-    CardBox(Modifier.clip(CardShape).combinedClickable(onLongClickLabel = "삭제", onLongClick = onDelete, onClick = onOpen), padding = PaddingValues(start = 24.dp, top = 12.dp, end = 8.dp, bottom = 20.dp)) {
+    val menu = remember { mutableStateOf(false) }
+    CardBox(Modifier.clip(CardShape).combinedClickable(onLongClickLabel = "수정과 삭제", onLongClick = { menu.value = true }, onClick = onOpen), padding = PaddingValues(start = 24.dp, top = 12.dp, end = 8.dp, bottom = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(p.name, style = Type.bar, color = palette.title)
                 Text("${p.birthText} · ${p.timeText}", style = Type.small, color = palette.sub)
             }
-            OverflowMenu("수정" to onEdit, "삭제" to onDelete)
+            OverflowMenu("정보 수정" to onEdit, "삭제" to onDelete, label = "${p.name}님 옵션", state = menu)
         }
         if (p.alias.isNotEmpty()) Column(Modifier.padding(top = 14.dp, end = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(p.alias, style = Type.section, color = palette.accent)

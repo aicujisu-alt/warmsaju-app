@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
 /** 설계 §4 '시각 규격'의 색. 글자색은 카드와 옅은 바탕 위에서 4.5:1을 넘는다. */
 class Palette(
     val background: Color, val card: Color, val title: Color, val body: Color, val sub: Color,
-    val line: Color, val error: Color, val accent: Color, val onAccent: Color, val accentSoft: Color,
+    val line: Color, val edge: Color, val error: Color, val accent: Color, val onAccent: Color, val accentSoft: Color,
     private val elements: Map<String, Pair<Color, Color>>,
 ) {
     fun element(name: String) = elements.getValue(name)
@@ -31,7 +31,7 @@ class Palette(
 
 val LightPalette = Palette(
     background = Color(0xFFF3F3F5), card = Color(0xFFFCFCFF), title = Color(0xFF010102), body = Color(0xFF252528), sub = Color(0xFF636368),
-    line = Color(0xFFE4E4E7), error = Color(0xFFC9302A), accent = Color(0xFF7A3E8E), onAccent = Color.White, accentSoft = Color(0xFFF3E8F6),
+    line = Color(0xFFE4E4E7), edge = Color(0xFF8E8E93), error = Color(0xFFC9302A), accent = Color(0xFF7A3E8E), onAccent = Color.White, accentSoft = Color(0xFFF3E8F6),
     elements = mapOf(
         "목" to (Color(0xFF1E7A3C) to Color(0xFFE3F3E7)), "화" to (Color(0xFFC2302A) to Color(0xFFFBE7E5)),
         "토" to (Color(0xFF7D5A00) to Color(0xFFF7EDD3)), "금" to (Color(0xFF5A616B) to Color(0xFFECEEF1)),
@@ -41,7 +41,7 @@ val LightPalette = Palette(
 
 private val DarkPalette = Palette(
     background = Color(0xFF010102), card = Color(0xFF17171A), title = Color(0xFFFCFCFF), body = Color(0xFFE9E9EC), sub = Color(0xFFB7B7BB),
-    line = Color(0xFF3A3A3D), error = Color(0xFFF56962), accent = Color(0xFFD9A6E8), onAccent = Color(0xFF2B1033), accentSoft = Color(0xFF36233D),
+    line = Color(0xFF3A3A3D), edge = Color(0xFF8E8E93), error = Color(0xFFF56962), accent = Color(0xFFD9A6E8), onAccent = Color(0xFF2B1033), accentSoft = Color(0xFF36233D),
     elements = mapOf(
         "목" to (Color(0xFF6FCF8B) to Color(0xFF1C3324)), "화" to (Color(0xFFFF9088) to Color(0xFF3D201E)),
         "토" to (Color(0xFFE3B341) to Color(0xFF372C12)), "금" to (Color(0xFFC3C8D0) to Color(0xFF2C2F34)),

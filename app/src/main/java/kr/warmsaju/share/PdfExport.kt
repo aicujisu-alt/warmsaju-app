@@ -14,13 +14,16 @@ import kr.warmsaju.data.Span
 import kr.warmsaju.data.elementPlain
 import kr.warmsaju.ui.LightPalette
 
-private const val PAGE_W = 595
-private const val PAGE_H = 842
-private const val MARGIN = 48f
-private const val BOTTOM = PAGE_H - 60f
-private const val WIDTH = PAGE_W - 96
+// A5. 휴대폰에서 확대하지 않고 읽고, 종이에는 A4 한 장에 두 쪽씩 들어간다.
+private const val PAGE_W = 420
+private const val PAGE_H = 595
+private const val MARGIN = 34f
+private const val BOTTOM = PAGE_H - 48f
+private const val WIDTH = PAGE_W - 68
 
-/** 전체 풀이를 A4로 그린다. 문단이 쪽 끝에 걸리면 줄 단위로 나눈다. */
+private class Cell(val text: String, val width: Float, val size: Float = 10.5f, val color: Long = INK, val bold: Boolean = false)
+
+/** 전체 풀이를 그린다. 문단이 쪽 끝에 걸리면 줄 단위로 나눈다. */
 private class Sheet(private val footer: String) {
     val doc = PdfDocument()
     private var page: PdfDocument.Page? = null
@@ -40,22 +43,36 @@ private class Sheet(private val footer: String) {
     private fun finishPage() {
         val p = page ?: return
         val foot = paint(8.5f, SUB)
-        p.canvas.drawText(footer, MARGIN, PAGE_H - 32f, foot)
+        p.canvas.drawText(footer, MARGIN, PAGE_H - 26f, foot)
         foot.textAlign = Paint.Align.RIGHT
-        p.canvas.drawText("$number", PAGE_W - MARGIN, PAGE_H - 32f, foot)
+        p.canvas.drawText("$number", PAGE_W - MARGIN, PAGE_H - 26f, foot)
         doc.finishPage(p)
         page = null
     }
 
     fun ensure(height: Float) { if (y + height > BOTTOM) newPage() }
 
-    fun text(content: CharSequence, size: Float = 10.5f, color: Long = INK, bold: Boolean = false, before: Float = 9f, keep: Float = 0f, align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL) {
+    fun text(content: CharSequence, size: Float = 11.5f, color: Long = INK, bold: Boolean = false, before: Float = 9f, keep: Float = 0f, align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL) {
         if (content.isEmpty()) return
         val l = layout(content, paint(size, color, bold), WIDTH, 1.4f, align)
         y += before
         // 제목이 쪽 끝에 혼자 남지 않게 뒤따를 줄의 자리까지 본다.
         if (keep > 0) ensure(l.height + keep)
         draw(l)
+    }
+
+    /** 표의 한 줄. 칸마다 줄이 넘어가면 가장 긴 칸에 맞춘다. */
+    fun row(vararg cells: Cell, before: Float = 5f, keep: Float = 0f) {
+        val columns = cells.map { layout(it.text, paint(it.size, it.color, it.bold), (it.width - 8).toInt(), 1.35f) }
+        val height = columns.maxOf { it.height }.toFloat()
+        y += before
+        ensure(height + keep)
+        var x = MARGIN
+        columns.forEachIndexed { i, l ->
+            canvas.save(); canvas.translate(x, y); l.draw(canvas); canvas.restore()
+            x += cells[i].width
+        }
+        y += height
     }
 
     private fun draw(l: StaticLayout) {
@@ -80,6 +97,8 @@ private class Sheet(private val footer: String) {
 
 private const val VARIES = " (시각에 따라 달라요)"
 private fun mark(varies: Boolean) = if (varies) VARIES else ""
+private fun verdict(v: String) = when (v) { "" -> ""; "순조" -> "○ 순조"; "살핌" -> "△ 살핌"; "조심" -> "! 조심"; else -> "– $v" }
+private fun title(vararg words: String) = words.filter { it.isNotEmpty() }.joinToString(" · ")
 
 /** hide면 이름·생년월일·계산 근거를 뺀다. 그때 r은 이름 없이 다시 계산한 풀이여야 한다. */
 fun writePdf(r: Report, person: Person, hide: Boolean, out: OutputStream) {
@@ -95,24 +114,25 @@ fun writePdf(r: Report, person: Person, hide: Boolean, out: OutputStream) {
     heading(s, "지금은 이런 때예요")
     r.now.forEach { s.text("· $it" + mark(r.nowVaries)) }
     s.text(r.next + mark(r.nowVaries), color = ACCENT, bold = true)
-    s.text("꼭 필요한 기운: ${r.need}" + mark(r.needVaries))
+    s.text("꼭 필요한 기운: ${r.need}. ${r.habit}" + mark(r.needVaries))
     r.checks.filter { !hide || it.options.isEmpty() }.forEach { c ->
         subheading(s, "확인할 점 · ${c.title}")
-        s.text(c.text)
+        s.text(c.text.replace(Regex(" [^.]*'정보 수정'[^.]*\\."), "")) // 앱에서 누를 곳을 알리는 문장은 종이에 싣지 않는다.
         c.options.forEach { s.text("${it.label}: ${it.ganzhi}", before = 2f) }
     }
     r.parts.forEach { p ->
-        s.newPage()
+        // 짧은 부는 이어 붙이고, 쪽이 반 넘게 찼으면 새 쪽에서 시작한다.
+        if (s.y > PAGE_H * 0.5f) s.newPage() else s.y += 30f
         s.text(p.title, 20f, ACCENT, true, 0f)
         if (p.aha.isNotEmpty()) s.text(styled(p.aha + Span(mark(p.ahaVaries))), 12.5f, TITLE, before = 8f)
         p.sections.forEach { sec ->
-            heading(s, sec.title, sec.name)
+            heading(s, sec.title + mark(sec.varies), if (sec.name == p.title) "" else sec.name)
             sec.blocks.forEach { block(s, it) }
         }
     }
     if (!hide) {
         heading(s, "계산 근거")
-        (r.terms + r.basis).forEach { s.text("${it.k}: ${it.v.replace("\n", ", ")}" + mark(it.varies), 9.5f, SUB, before = 3f) }
+        (r.terms + r.basis).forEach { s.row(Cell(it.k, 112f, 9.5f, SUB), Cell(it.v + mark(it.varies), WIDTH - 112f, 9.5f)) }
     }
     s.save(out)
 }
@@ -123,7 +143,7 @@ private fun heading(s: Sheet, title: String, over: String = "") {
     s.text(title, 14.5f, TITLE, true, if (over.isEmpty()) 0f else 3f, keep = 60f)
 }
 
-private fun subheading(s: Sheet, title: String) = s.text(title, 11f, TITLE, true, 14f, keep = 40f)
+private fun subheading(s: Sheet, title: String) = s.text(title, 11f, TITLE, true, 14f, keep = 60f)
 
 private fun block(s: Sheet, b: Block) {
     when (b) {
@@ -133,26 +153,29 @@ private fun block(s: Sheet, b: Block) {
         }
         is Block.Cards -> {
             if (b.title.isNotEmpty()) subheading(s, b.title)
-            b.items.forEach { s.text("${it.k}: ${it.v}" + mark(it.varies), before = 3f) }
+            b.items.forEach { s.row(Cell(it.k, 96f, color = SUB), Cell(it.v + mark(it.varies), WIDTH - 96f)) }
         }
         is Block.Decades -> b.items.forEach { d ->
-            subheading(s, listOf(d.head.substringBefore(" · "), d.verdict, if (d.now) "지금" else "").filter { it.isNotEmpty() }.joinToString(" · ") + mark(d.varies))
+            subheading(s, title(d.head.substringBefore(" · "), verdict(d.verdict), if (d.now) "지금" else "") + mark(d.varies))
             if (d.s.isNotEmpty()) s.text(styled(d.s), before = 3f)
             s.text((listOf(d.ganzhi, d.basis) + d.head.split(" · ").drop(1)).joinToString(" · "), 9f, SUB, before = 2f)
         }
         is Block.Years -> {
             subheading(s, b.title)
             b.items.forEach { y ->
-                subheading(s, "${y.year} · ${y.verdict} · ${y.name} · ${y.topic}" + mark(y.varies))
+                subheading(s, title(y.year, verdict(y.verdict), y.topic) + mark(y.varies))
                 s.text(y.todo, before = 3f)
-                if (y.`when`.isNotEmpty()) s.text("결정하기 좋은 때: ${y.`when`}", before = 2f)
-                if (y.watch.isNotEmpty()) s.text("살필 것: ${y.watch}", before = 2f)
+                if (y.`when`.isNotEmpty()) s.row(Cell("결정하기 좋은 때", 96f, color = SUB), Cell(y.`when`, WIDTH - 96f, color = ACCENT, bold = true), before = 3f)
+                if (y.watch.isNotEmpty()) s.row(Cell("살필 것", 96f, color = SUB), Cell(y.watch, WIDTH - 96f), before = 3f)
                 s.text(y.basis, 9f, SUB, before = 2f)
             }
         }
         is Block.Months -> {
             subheading(s, b.title)
-            b.items.forEach { m -> s.text("${m.range} · ${m.verdict} (${m.ganzhi} · ${m.tenGod} · ${m.stage})" + mark(m.varies), before = 3f) }
+            b.items.forEach { m ->
+                s.row(Cell(m.range, 118f, 10f), Cell(verdict(m.verdict), 54f, 10f, TITLE, true), Cell(m.say + mark(m.varies), WIDTH - 172f, 10f), before = 7f, keep = 14f)
+                s.row(Cell("", 172f), Cell("${m.ganzhi} · ${m.tenGod} · ${m.stage}", WIDTH - 172f, 8.5f, SUB), before = 1f)
+            }
         }
     }
 }

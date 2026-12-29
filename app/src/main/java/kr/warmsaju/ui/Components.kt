@@ -1,5 +1,6 @@
 package kr.warmsaju.ui
 
+import android.view.accessibility.AccessibilityManager
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
@@ -33,7 +34,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -48,6 +48,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,11 +66,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -92,6 +98,7 @@ private val MaxWidth = 640.dp
 fun OneScreen(
     title: String,
     onBack: (() -> Unit)? = null,
+    subtitle: String = "",
     actions: @Composable RowScope.() -> Unit = {},
     header: (@Composable ColumnScope.() -> Unit)? = null,
     bottom: (@Composable () -> Unit)? = null,
@@ -114,6 +121,9 @@ fun OneScreen(
     val bottomVisible by remember(hideBottomOnScroll) { derivedStateOf { !hideBottomOnScroll || !scrollingDown || !listState.canScrollForward } }
     val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    // 화면을 읽어 주는 동안에는 막대가 글을 가리지 않게 목록 아래에 둔다.
+    val listening = touchExploration()
 
     BoxWithConstraints(
         Modifier.fillMaxSize().background(palette.background).nestedScroll(connection)
@@ -127,44 +137,64 @@ fun OneScreen(
             maxHeight >= 780.dp -> maxHeight * 0.36f
             else -> maxHeight * 0.40f
         }
-        LazyColumn(
-            Modifier.widthIn(max = MaxWidth).fillMaxSize().imePadding(),
-            state = listState,
-            contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = status + BarHeight, bottom = navigation + if (bottom != null) 104.dp else 32.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (header != null) item(key = "header") {
-                Column(
-                    Modifier.fillMaxWidth().heightIn(min = (expanded - status - BarHeight).coerceAtLeast(0.dp)).padding(horizontal = 20.dp, vertical = 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                    content = header,
-                )
+        val bar: @Composable () -> Unit = {
+            Box(Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 16.dp, start = 24.dp, end = 24.dp, top = if (listening) 8.dp else 28.dp).widthIn(max = 480.dp)) { bottom?.invoke() }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            LazyColumn(
+                Modifier.widthIn(max = MaxWidth).fillMaxWidth().weight(1f).imePadding().semantics { isTraversalGroup = true },
+                state = listState,
+                contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = status + BarHeight, bottom = if (bottom == null) navigation + 32.dp else if (listening) 16.dp else navigation + 104.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (header != null) item(key = "header") {
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(min = (expanded - status - BarHeight).coerceAtLeast(0.dp)).padding(horizontal = 20.dp, vertical = 20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        content = header,
+                    )
+                }
+                content()
             }
-            content()
+            if (listening && bottom != null && !typing) Box(Modifier.semantics { isTraversalGroup = true; traversalIndex = 1f }) { bar() }
         }
         Row(
-            Modifier.fillMaxWidth().background(palette.background).padding(top = status).heightIn(min = BarHeight).padding(horizontal = 8.dp),
+            Modifier.semantics { isTraversalGroup = true; traversalIndex = -1f }.fillMaxWidth().background(palette.background).padding(top = status).heightIn(min = BarHeight).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) IconAction(R.drawable.ic_back, "뒤로", onBack)
             val alpha by androidx.compose.animation.core.animateFloatAsState(if (collapsed) 1f else 0f, tween(200, easing = OneEasing), label = "title")
-            Text(
-                title, Modifier.weight(1f).padding(horizontal = if (onBack != null) 4.dp else 16.dp).alpha(alpha).then(if (header == null) Modifier.semantics { heading() } else Modifier),
-                style = Type.bar, color = palette.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            Column(Modifier.weight(1f).padding(horizontal = if (onBack != null) 4.dp else 16.dp)) {
+                // 둘째 줄이 있으면, 큰 제목이 보이는 동안 그 줄만 가운데에 둔다.
+                if (collapsed || subtitle.isEmpty()) Text(title, Modifier.alpha(alpha).then(if (header == null) Modifier.semantics { heading() } else Modifier), style = Type.bar, color = palette.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (subtitle.isNotEmpty()) Text(subtitle, style = Type.small, color = palette.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             actions()
         }
-        if (bottom != null) AnimatedVisibility(
-            bottomVisible, Modifier.align(Alignment.BottomCenter),
+        // 글자를 넣는 동안에는 막대를 치운다. 쓰는 칸을 가린다.
+        if (bottom != null && !listening && !typing) AnimatedVisibility(
+            bottomVisible, Modifier.align(Alignment.BottomCenter).semantics { isTraversalGroup = true; traversalIndex = 1f },
             enter = slideInVertically(tween(300, easing = OneEasing)) { it } + fadeIn(), exit = slideOutVertically(tween(300, easing = OneEasing)) { it } + fadeOut(),
         ) {
             // 막대 뒤로 지나가는 글자가 어지럽지 않게 바탕색으로 옅게 덮는다.
             Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to palette.background.copy(alpha = 0f), 0.5f to palette.background.copy(alpha = 0.92f), 1f to palette.background)), Alignment.TopCenter) {
-                Box(Modifier.windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars)).padding(bottom = 16.dp, start = 24.dp, end = 24.dp, top = 28.dp).widthIn(max = 480.dp)) { bottom() }
+                bar()
             }
         }
     }
+}
+
+@Composable
+private fun touchExploration(): Boolean {
+    val manager = LocalContext.current.getSystemService(AccessibilityManager::class.java)
+    var on by remember { mutableStateOf(manager.isTouchExplorationEnabled) }
+    DisposableEffect(manager) {
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { on = it }
+        manager.addTouchExplorationStateChangeListener(listener)
+        onDispose { manager.removeTouchExplorationStateChangeListener(listener) }
+    }
+    return on
 }
 
 @Composable
@@ -217,12 +247,19 @@ fun SoftButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit)
 }
 
 @Composable
+fun TextAction(text: String, onClick: () -> Unit) {
+    Box(Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 12.dp), Alignment.Center) {
+        Text(text, style = Type.label, color = palette.accent)
+    }
+}
+
+@Composable
 fun Divider() = Box(Modifier.fillMaxWidth().heightIn(min = 1.dp).background(palette.line))
 
 /** 태어난 시각을 모를 때, 열두 시각 가운데 하나라도 다르게 나오는 글에 붙인다. */
 @Composable
 fun VariesTag(modifier: Modifier = Modifier) {
-    Text("시각에 따라 달라요", modifier.clip(CircleShape).border(1.dp, palette.line, CircleShape).padding(horizontal = 10.dp, vertical = 3.dp), style = Type.small, color = palette.sub)
+    Text("시각에 따라 달라요", modifier.clip(CircleShape).border(1.dp, palette.edge, CircleShape).padding(horizontal = 10.dp, vertical = 3.dp), style = Type.small, color = palette.sub)
 }
 
 /** 길흉은 색이 아니라 모양과 글자로 나눈다. */
@@ -230,12 +267,12 @@ fun VariesTag(modifier: Modifier = Modifier) {
 fun VerdictTag(verdict: String, modifier: Modifier = Modifier) {
     val (mark, fill, ink) = when (verdict) {
         "순조" -> Triple("○", palette.accentSoft, palette.accent)
-        "유의" -> Triple("△", Color.Transparent, palette.title)
-        "주의" -> Triple("!", palette.title, palette.card)
+        "살핌" -> Triple("△", Color.Transparent, palette.title)
+        "조심" -> Triple("!", palette.title, palette.card)
         else -> Triple("–", Color.Transparent, palette.sub)
     }
     Row(
-        modifier.clip(CircleShape).background(fill).border(1.dp, if (verdict == "유의") palette.title else if (fill == Color.Transparent) palette.line else fill, CircleShape)
+        modifier.clip(CircleShape).background(fill).border(1.dp, if (verdict == "살핌") palette.title else if (fill == Color.Transparent) palette.edge else fill, CircleShape)
             .padding(horizontal = 10.dp, vertical = 3.dp).semantics(mergeDescendants = true) { contentDescription = verdict },
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -250,10 +287,10 @@ fun Rich(spans: List<Span>, modifier: Modifier = Modifier, style: TextStyle = Ty
 }
 
 @Composable
-fun OverflowMenu(vararg items: Pair<String, () -> Unit>) {
-    var open by remember { mutableStateOf(false) }
+fun OverflowMenu(vararg items: Pair<String, () -> Unit>, label: String = "옵션 더보기", state: MutableState<Boolean> = remember { mutableStateOf(false) }) {
+    var open by state
     Box {
-        IconAction(R.drawable.ic_more, "옵션 더보기") { open = true }
+        IconAction(R.drawable.ic_more, label) { open = true }
         DropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp), containerColor = palette.card) {
             items.forEach { (label, action) ->
                 DropdownMenuItem({ Text(label, style = Type.item, color = palette.title) }, { open = false; action() }, contentPadding = PaddingValues(horizontal = 24.dp))
@@ -264,7 +301,7 @@ fun OverflowMenu(vararg items: Pair<String, () -> Unit>) {
 
 /** 한 손으로 닿도록 아래에 뜨는 확인 창. */
 @Composable
-fun ConfirmDialog(title: String, text: String, confirm: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+fun ConfirmDialog(title: String, text: String, confirm: String, onDismiss: () -> Unit, cancel: String = "취소", danger: Boolean = true, onConfirm: () -> Unit) {
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null, onClick = onDismiss), Alignment.BottomCenter) {
             Column(
@@ -274,8 +311,8 @@ fun ConfirmDialog(title: String, text: String, confirm: String, onDismiss: () ->
                 Text(title, Modifier.semantics { heading() }, style = Type.bar, color = palette.title)
                 Text(text, style = Type.body, color = palette.body)
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BarButton("취소", palette.title, palette.background, Modifier.weight(1f), onDismiss)
-                    BarButton(confirm, palette.card, palette.error, Modifier.weight(1f), onConfirm)
+                    BarButton(cancel, palette.title, palette.background, Modifier.weight(1f), onDismiss)
+                    BarButton(confirm, if (danger) palette.card else palette.onAccent, if (danger) palette.error else palette.accent, Modifier.weight(1f), onConfirm)
                 }
             }
         }

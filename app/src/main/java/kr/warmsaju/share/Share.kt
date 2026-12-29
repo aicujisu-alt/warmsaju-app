@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.text.LineBreakConfig
+import android.graphics.text.LineBreaker
 import android.os.Build
 import android.text.Layout
 import android.text.SpannableStringBuilder
@@ -21,9 +22,9 @@ import kr.warmsaju.data.Span
 private fun shareDir(context: Context) = File(context.cacheDir, "share")
 
 /** 보낸 파일은 받는 앱이 다 읽을 때까지 두었다가, 하루가 지나면 앱을 켤 때 지운다. */
-fun cleanShared(context: Context) {
+fun cleanShared(context: Context, all: Boolean = false) {
     val yesterday = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
-    shareDir(context).listFiles()?.filter { it.lastModified() < yesterday }?.forEach { it.delete() }
+    shareDir(context).listFiles()?.filter { all || it.lastModified() < yesterday }?.forEach { it.delete() }
 }
 
 fun newSharedFile(context: Context, name: String): File =
@@ -52,7 +53,7 @@ internal fun styled(spans: List<Span>): CharSequence = SpannableStringBuilder().
 
 internal fun layout(text: CharSequence, paint: TextPaint, width: Int, spacing: Float = 1.5f, align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL): StaticLayout =
     StaticLayout.Builder.obtain(text, 0, text.length, paint, width).setAlignment(align).setLineSpacing(0f, spacing).setIncludePad(false)
-        .setBreakStrategy(if (align == Layout.Alignment.ALIGN_CENTER) Layout.BREAK_STRATEGY_BALANCED else Layout.BREAK_STRATEGY_HIGH_QUALITY).apply {
+        .setBreakStrategy(if (align == Layout.Alignment.ALIGN_CENTER) LineBreaker.BREAK_STRATEGY_BALANCED else LineBreaker.BREAK_STRATEGY_HIGH_QUALITY).apply {
             if (Build.VERSION.SDK_INT >= 33) setLineBreakConfig(
                 LineBreakConfig.Builder().setLineBreakStyle(LineBreakConfig.LINE_BREAK_STYLE_STRICT).setLineBreakWordStyle(LineBreakConfig.LINE_BREAK_WORD_STYLE_PHRASE).build(),
             )

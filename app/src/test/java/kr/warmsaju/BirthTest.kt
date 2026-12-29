@@ -3,6 +3,7 @@ package kr.warmsaju
 import java.time.LocalDate
 import kr.warmsaju.data.LunarYear
 import kr.warmsaju.ui.checkBirth
+import kr.warmsaju.ui.firstLetters
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -33,5 +34,10 @@ class BirthTest {
         assertNotNull(lunar("19870730").error); assertFalse(lunar("19870701").leapPossible)
         // 평달을 고르게 된 달에서는 앞서 고른 윤달을 따지지 않는다.
         assertNull(lunar("19870729", leap = true).error)
+    }
+
+    @Test fun `긴 이름은 그림 문자를 반으로 자르지 않는다`() {
+        assertEquals("홍길동", firstLetters("홍길동", 20))
+        assertEquals("가".repeat(19) + "👍", firstLetters("가".repeat(19) + "👍👍", 20))
     }
 }

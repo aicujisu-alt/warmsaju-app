@@ -28,8 +28,8 @@ fun Report.texts(): List<String> = parts.flatMap { p ->
                 is Block.Paragraph -> listOf(b.h, b.s.plain())
                 is Block.Cards -> listOf(b.title) + b.items.flatMap { listOf(it.k, it.v) }
                 is Block.Decades -> b.items.flatMap { listOf(it.ganzhi, it.verdict, it.basis, it.s.plain()) + it.head.split(" · ") }
-                is Block.Years -> listOf(b.title) + b.items.flatMap { listOf(it.year, it.name, it.topic, it.todo, it.`when`, it.watch, it.basis, it.verdict) }
-                is Block.Months -> listOf(b.title) + b.items.flatMap { listOf(it.range, it.ganzhi, it.tenGod, it.stage, it.verdict) }
+                is Block.Years -> listOf(b.title) + b.items.flatMap { listOf(it.year, it.topic, it.todo, it.`when`, it.watch, it.basis, it.verdict) }
+                is Block.Months -> listOf(b.title) + b.items.flatMap { listOf(it.range, it.say, it.ganzhi, it.tenGod, it.stage, it.verdict) }
             }
         }
     }

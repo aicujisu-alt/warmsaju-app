@@ -21,8 +21,8 @@ import kr.warmsaju.BuildConfig
 fun AboutScreen(engineVersion: String, onBack: () -> Unit) {
     val context = LocalContext.current
     val licenses = remember { context.assets.open("licenses.txt").bufferedReader().readText().trim() }
-    OneScreen(title = "앱 정보", onBack = onBack) {
-        item { Info("따뜻한 사주", "앱 ${BuildConfig.VERSION_NAME}\n풀이 엔진 warmsaju $engineVersion") }
+    OneScreen(title = "앱 정보", onBack = onBack, header = { Text("앱 정보", Modifier.semantics { heading() }, style = Type.hero, color = palette.title) }) {
+        item { Info("따뜻한 사주", "버전 ${BuildConfig.VERSION_NAME} · 풀이 엔진 ${engineVersion.substringAfterLast('-')}") }
         item { Info("풀이의 한계", "사주는 오래된 해석 방식이고, 과학으로 확인된 예측은 아니에요. 건강·법률·돈 문제는 전문가와 먼저 상의해 주세요. 옛 책마다 해석이 갈리는 곳은 해당 글에 적어 두었어요.") }
         item { Info("계산 방법", "태어난 시각에서 서머타임을 빼고, 태어난 곳의 경도로 시각을 고친 뒤 여덟 글자를 구해요. 해와 달은 절기가 드는 시각에 바뀌고, 밤 11시부터는 다음 날로 봐요. 사람마다 쓴 값은 사주 요약의 '자세히 보기'에 있어요.") }
         item { Info("개인정보", "이 앱은 인터넷을 쓰지 않아요. 이름과 생년월일은 이 휴대폰에만 저장되고, 클라우드 백업과 기기 이전에서도 빠져요. 그래서 휴대폰을 바꾸거나 앱을 지우면 목록이 사라져요.") }

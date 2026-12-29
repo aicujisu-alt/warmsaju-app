@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -32,6 +33,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -54,7 +57,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -70,10 +75,12 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.children
+import java.text.BreakIterator
 import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.Period
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kr.warmsaju.KOREA
 import kr.warmsaju.R
@@ -107,7 +114,7 @@ fun checkBirth(digits: String, lunar: Boolean, leap: Boolean, lunarYear: LunarYe
 
 
 @Composable
-fun InputScreen(original: Person?, engine: SajuEngine, places: List<Place>, onCancel: () -> Unit, onSave: (Person) -> Unit) {
+fun InputScreen(id: String, original: Person?, engine: SajuEngine, places: List<Place>, onCancel: () -> Unit, onSave: (Person) -> Unit) {
     // 쓰던 내용은 화면을 돌리거나 앱이 정리돼도 남는다.
     var name by rememberSaveable { mutableStateOf(original?.name.orEmpty()) }
     var gender by rememberSaveable { mutableStateOf(original?.gender) }
@@ -129,14 +136,23 @@ fun InputScreen(original: Person?, engine: SajuEngine, places: List<Place>, onCa
 
     val today = remember { LocalDate.now(KOREA) }
     val year = digits.take(4).toIntOrNull()?.takeIf { digits.length == 8 && it in 1900..today.year }
-    val lunarYear by produceState<LunarYear?>(null, lunar, year) { value = null; if (lunar && year != null) value = engine.lunarYear(year) }
+    var engineFailed by remember { mutableStateOf(false) }
+    suspend fun <T> ask(call: suspend () -> T): T? = try {
+        call()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        engineFailed = true
+        null
+    }
+    val lunarYear by produceState<LunarYear?>(null, lunar, year) { value = null; if (lunar && year != null) value = ask { engine.lunarYear(year) } }
     val check = checkBirth(digits, lunar, leap, lunarYear, today)
     val useLeap = lunar && leap && check.leapPossible
     // 음력은 엔진이 바꿔 준 양력 날짜를 보여 주고, 그 날짜로 미래인지 다시 본다.
     val converted by produceState<LocalDate?>(null, digits, lunar, useLeap, lunarYear, check.error) {
         value = null
         if (lunar && check.error == null && lunarYear != null)
-            value = engine.toSolar(digits.take(4).toInt(), digits.substring(4, 6).toInt(), digits.drop(6).toInt(), useLeap).let { LocalDate.of(it.year, it.month, it.day) }
+            value = ask { engine.toSolar(digits.take(4).toInt(), digits.substring(4, 6).toInt(), digits.drop(6).toInt(), useLeap).let { LocalDate.of(it.year, it.month, it.day) } }
     }
     val solar = if (lunar) converted else check.solar
     val future = solar?.isAfter(today) == true
@@ -144,8 +160,8 @@ fun InputScreen(original: Person?, engine: SajuEngine, places: List<Place>, onCa
 
     val nameError = if (name.isBlank()) "성명을 적어 주세요." else null
     val genderError = if (gender == null) "성별을 골라 주세요." else null
-    val birthError = check.error ?: if (future) "아직 오지 않은 날이에요. 날짜를 다시 확인해 주세요." else null
-    val timeError = if (hour == null && !timeUnknown) "시각을 고르거나 '모름'을 눌러 주세요." else null
+    val birthError = check.error ?: if (future) "아직 오지 않은 날이에요. 날짜를 다시 확인해 주세요." else if (lunar && engineFailed) "음력 날짜를 확인하지 못했어요. 앱을 닫았다가 다시 열어 주세요." else null
+    val timeError = if (hour == null && !timeUnknown) "시각을 고르거나 '시각을 몰라요'를 눌러 주세요." else null
     val placeError = if (longitude == null && !placeUnknown) "태어난 곳을 골라 주세요." else null
     val errors = listOf(nameError, genderError, birthError, timeError, placeError)
 
@@ -157,8 +173,9 @@ fun InputScreen(original: Person?, engine: SajuEngine, places: List<Place>, onCa
 
     // 적은 내용이 있으면 나가기 전에 한 번 묻는다. 키보드가 닫힌 줄 모르고 '뒤로'를 누르기 쉽다.
     var leaving by rememberSaveable { mutableStateOf(false) }
-    val before = rememberSaveable { "$name|$gender|$digits|$hour|$minute|$timeUnknown|$place|$placeUnknown|$marital|$children|$work" }
-    val edited = before != "$name|$gender|$digits|$hour|$minute|$timeUnknown|$place|$placeUnknown|$marital|$children|$work"
+    val written = listOf(name, gender, lunar, leap, digits, hour, minute, timeUnknown, place, placeUnknown, marital, children, work).joinToString("|")
+    val before = rememberSaveable { written }
+    val edited = before != written
     val leave = { if (edited) leaving = true else onCancel() }
     BackHandler(edited) { leaving = true }
 
@@ -174,7 +191,7 @@ fun InputScreen(original: Person?, engine: SajuEngine, places: List<Place>, onCa
         }
         if (solar == null) return // 음력 날짜를 바꾸는 중이다. 곧 끝난다.
         val adult = age!! >= 19
-        val draft = (original ?: Person(id = "", name = "", gender = "", year = 0, month = 0, day = 0)).copy(
+        val draft = (original ?: Person(id = id, name = "", gender = "", year = 0, month = 0, day = 0)).copy(
             name = name.trim(), gender = gender!!, lunar = lunar, leap = useLeap,
             year = digits.take(4).toInt(), month = digits.substring(4, 6).toInt(), day = digits.drop(6).toInt(),
             hour = if (timeUnknown) null else hour, minute = if (timeUnknown) null else minute,
@@ -183,17 +200,17 @@ fun InputScreen(original: Person?, engine: SajuEngine, places: List<Place>, onCa
         )
         // 이름만 고쳤으면 답을 지키고, 사주가 달라졌으면 질문도 달라지므로 비운다.
         val same = original != null && original.copy(name = "") == draft.copy(name = "")
-        onSave(if (same) draft else draft.copy(answers = emptyMap(), alias = "", line = "", engine = ""))
+        onSave(if (same) draft else draft.copy(answers = emptyMap(), read = 0, alias = "", line = "", engine = ""))
     }
 
     OneScreen(
         title = if (original == null) "누구의 사주를 볼까요?" else "${original.name}님 정보 수정",
         onBack = leave, listState = list,
-        bottom = { PillBar("취소", leave, "사주 보기", ::submit) },
+        bottom = { PillBar("취소", leave, if (original == null) "사주 보기" else "저장", ::submit) },
     ) {
         item {
             Field("성명", nameError.takeIf { tried }) {
-                TextInput(name, { name = it.take(20) }, "이름", Modifier.focusRequester(nameFocus),
+                TextInput(name, { name = firstLetters(it, 20) }, "이름", Modifier.focusRequester(nameFocus),
                     KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Done), label = "성명")
             }
         }
@@ -241,7 +258,7 @@ fun InputScreen(original: Person?, engine: SajuEngine, places: List<Place>, onCa
         }
     }
 
-    if (leaving) ConfirmDialog("저장하지 않고 나갈까요?", "지금 적은 내용은 사라져요.", "나가기", { leaving = false }) { leaving = false; onCancel() }
+    if (leaving) ConfirmDialog("저장하지 않고 나갈까요?", "지금 적은 내용은 사라져요.", "나가기", { leaving = false }, cancel = "계속 쓰기") { leaving = false; onCancel() }
     if (pickingTime) TimeSheet(hour, minute, { pickingTime = false }) { h, m -> hour = h; minute = m; timeUnknown = false; pickingTime = false }
     if (pickingPlace) PlaceSheet(places, { pickingPlace = false }) { p ->
         place = p?.full; longitude = p?.longitude; placeUnknown = p == null; pickingPlace = false
@@ -255,6 +272,12 @@ private fun Field(label: String, error: String?, content: @Composable () -> Unit
         content()
         if (error != null) Text(error, Modifier.padding(top = 8.dp), style = Type.small, color = palette.error)
     }
+}
+
+/** 앞에서부터 글자 n개. 그림 문자를 반으로 자르지 않는다. */
+fun firstLetters(text: String, n: Int): String {
+    val end = BreakIterator.getCharacterInstance().apply { setText(text) }.next(n)
+    return if (end == BreakIterator.DONE) text else text.substring(0, end)
 }
 
 /** 19900505 → 1990. 05. 05 */
@@ -280,7 +303,7 @@ private fun TextInput(value: String, onChange: (String) -> Unit, hint: String, m
                     if (value.isEmpty()) Text(hint, style = Type.opening, color = palette.sub)
                     inner()
                 }
-                Divider()
+                Box(Modifier.fillMaxWidth().heightIn(min = 1.dp).background(palette.edge))
             }
         },
     )
@@ -303,13 +326,13 @@ private fun Choice(options: List<Pair<String, String>>, selected: String?, onSel
 @Composable
 private fun Chips(label: String, options: List<String>, selected: String?, onSelect: (String?) -> Unit) {
     Text(label, Modifier.padding(top = 16.dp, bottom = 4.dp), style = Type.label, color = palette.title)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         options.forEach { o ->
             val on = o == selected
             // 한 번 더 누르면 풀린다.
-            Box(Modifier.heightIn(min = 48.dp).toggleable(on, role = Role.Checkbox) { onSelect(if (on) null else o) }, Alignment.Center) {
+            Box(Modifier.clip(CircleShape).heightIn(min = 48.dp).toggleable(on, role = Role.Checkbox) { onSelect(if (on) null else o) }, Alignment.Center) {
                 Text(
-                    o, Modifier.clip(CircleShape).background(if (on) palette.accentSoft else Color.Transparent).border(1.dp, if (on) palette.accent else palette.line, CircleShape).padding(horizontal = 16.dp, vertical = 8.dp),
+                    o, Modifier.clip(CircleShape).background(if (on) palette.accentSoft else Color.Transparent).border(1.dp, if (on) palette.accent else palette.edge, CircleShape).padding(horizontal = 16.dp, vertical = 8.dp),
                     style = Type.item, color = if (on) palette.accent else palette.body,
                 )
             }
@@ -324,7 +347,7 @@ private fun PickerRow(value: String?, label: String, enabled: Boolean, onClick: 
             Text(value ?: "선택 안 함", Modifier.weight(1f), style = Type.opening, color = if (value == null || !enabled) palette.sub else palette.title)
             if (enabled) Icon(painterResource(R.drawable.ic_down), null, Modifier.size(20.dp), tint = palette.sub)
         }
-        Divider()
+        Box(Modifier.fillMaxWidth().heightIn(min = 1.dp).background(palette.edge))
     }
 }
 
@@ -340,10 +363,11 @@ private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Uni
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Sheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+fun Sheet(onDismiss: () -> Unit, handle: Boolean = true, content: @Composable () -> Unit) {
     ModalBottomSheet(
         onDismiss, sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)),
-        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp), containerColor = palette.card, content = { content() },
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp), containerColor = palette.card,
+        dragHandle = if (handle) { { BottomSheetDefaults.DragHandle() } } else null, content = { content() },
     )
 }
 
@@ -351,31 +375,69 @@ fun Sheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
 private fun TimeSheet(hour: Int?, minute: Int?, onDismiss: () -> Unit, onPick: (Int, Int) -> Unit) {
     var h by rememberSaveable { mutableStateOf(hour ?: 12) }
     var m by rememberSaveable { mutableStateOf(minute ?: 0) }
-    Sheet(onDismiss) {
-        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("태어난 시각", Modifier.semantics { heading() }, style = Type.bar, color = palette.title)
-            Text("출생 기록에 적힌 시계 시각 그대로 골라 주세요.", Modifier.padding(top = 4.dp), style = Type.small, color = palette.sub)
-            AndroidView(
-                factory = { context ->
-                    // 휴대폰 언어와 상관없이 오전·오후로 보인다.
-                    val korean = context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(Locale.KOREA) })
-                    val themed = ContextThemeWrapper(korean, R.style.Theme_Saju)
-                    (LayoutInflater.from(themed).inflate(R.layout.time_picker, null) as TimePicker).apply {
-                        setIs24HourView(false)
-                        // 기본 숫자가 작아 키운다. 안드로이드 10부터 바꿀 수 있다.
-                        if (Build.VERSION.SDK_INT >= 29) numberPickers().forEach { it.textSize = 22 * resources.displayMetrics.scaledDensity }
-                        this.hour = h; this.minute = m
-                        setOnTimeChangedListener { _, newHour, newMinute -> h = newHour; m = newMinute }
+    var picker by remember { mutableStateOf<TimePicker?>(null) }
+    var byRange by rememberSaveable { mutableStateOf(false) }
+    val low = lowScreen()
+    Sheet(onDismiss, handle = !low) {
+        // 낮은 화면에서도 버튼이 밀려나지 않게 가운데만 굴린다.
+        Column(Modifier.padding(start = 24.dp, end = 24.dp, top = if (low) 12.dp else 0.dp, bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("태어난 시각", Modifier.semantics { heading() }, style = Type.bar, color = palette.title)
+                if (!low) Text(if (byRange) "들은 시간대를 고르면 그 가운데 시각으로 넣어요." else "출생 기록에 적힌 시계 시각 그대로 골라 주세요.", Modifier.padding(top = 4.dp), style = Type.small, color = palette.sub)
+                TextAction(if (byRange) "시계 시각으로 고르기" else "두 시간 단위로 고르기 (자시, 축시…)") { byRange = !byRange }
+                if (byRange) Column(Modifier.padding(vertical = 8.dp).selectableGroup()) {
+                    RANGES.forEach { (label, at) ->
+                        val on = at == h * 60 + m
+                        Box(
+                            Modifier.fillMaxWidth().clip(CircleShape).background(if (on) palette.accentSoft else Color.Transparent)
+                                .selectable(on, role = Role.RadioButton) { h = at / 60; m = at % 60 }.heightIn(min = 48.dp).padding(horizontal = 16.dp),
+                            Alignment.CenterStart,
+                        ) { Text(label, style = Type.item, color = if (on) palette.accent else palette.body) }
                     }
-                },
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
-            // 12시는 낮과 밤을 헷갈리기 쉽다.
-            Text(if (h == 0) "밤 12시, 자정이 막 지난 시각이에요" else if (h == 12) "낮 12시, 점심 무렵이에요" else "", Modifier.padding(bottom = 12.dp), style = Type.small, color = palette.accent)
-            PillBar("취소", onDismiss, "${clockText(h, m)} 선택") { onPick(h, m) }
+                } else {
+                    AndroidView(
+                        factory = { context ->
+                            // 휴대폰 언어와 상관없이 오전·오후로 보인다.
+                            val korean = context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(Locale.KOREA) })
+                            val themed = ContextThemeWrapper(korean, R.style.Theme_Saju)
+                            (LayoutInflater.from(themed).inflate(R.layout.time_picker, null) as TimePicker).apply {
+                                setIs24HourView(false)
+                                // 기본 숫자가 작아 키운다. 안드로이드 10부터 바꿀 수 있다. 칸도 글자만큼 넓힌다.
+                                numberPickers().forEach {
+                                    if (Build.VERSION.SDK_INT >= 29) it.textSize = 22 * resources.displayMetrics.scaledDensity
+                                    it.layoutParams = it.layoutParams.apply { width = (64 * resources.displayMetrics.density * resources.configuration.fontScale.coerceIn(1f, 1.5f)).toInt() }
+                                }
+                                this.hour = h; this.minute = m
+                                setOnTimeChangedListener { _, newHour, newMinute -> h = newHour; m = newMinute }
+                                picker = this
+                            }
+                        },
+                        modifier = Modifier.padding(vertical = 8.dp),
+                    )
+                    // 12시는 낮과 밤을 헷갈리기 쉽다.
+                    Text(if (h == 0) "밤 12시, 자정이 막 지난 시각이에요" else if (h == 12) "낮 12시, 점심 무렵이에요" else "", style = Type.small, color = palette.accent)
+                }
+            }
+            PillBar("취소", onDismiss, "이 시각으로") {
+                // 숫자를 자판으로 넣은 뒤 바로 누르면 아직 반영되지 않았다. 칸에서 빠져나와야 값이 들어온다.
+                val p = picker.takeIf { !byRange }
+                p?.clearFocus()
+                onPick(p?.hour ?: h, p?.minute ?: m)
+            }
         }
     }
 }
+
+// 시계 시각으로 적은 열두 시. 자시는 자정에 날짜가 갈려 둘로 나눈다. 값은 가운데 시각(분)이다.
+private val RANGES = listOf("자시 · 밤 12:00~오전 1:30" to 45) +
+    listOf("축", "인", "묘", "진", "사", "오", "미", "신", "유", "술", "해").mapIndexed { i, name ->
+        val from = 90 + i * 120
+        "${name}시 · ${clockText(from / 60, 30)}~${clockText(from / 60 + 2, 30)}" to from + 60
+    } + ("자시 · 오후 11:30~밤 12:00" to 23 * 60 + 45)
+
+/** 가로로 눕힌 휴대폰처럼 낮은 화면. */
+@Composable
+private fun lowScreen() = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < 480.dp
 
 private fun ViewGroup.numberPickers(): List<NumberPicker> =
     children.flatMap { if (it is NumberPicker) sequenceOf(it) else (it as? ViewGroup)?.numberPickers().orEmpty().asSequence() }.toList()
@@ -385,9 +447,10 @@ private fun PlaceSheet(places: List<Place>, onDismiss: () -> Unit, onPick: (Plac
     var query by rememberSaveable { mutableStateOf("") }
     val found = remember(query) { places.search(query).groupBy { it.region } }
     val focus = remember { FocusRequester() }
-    Sheet(onDismiss) {
-        Column(Modifier.fillMaxHeight(0.92f)) {
-            Text("태어난 곳", Modifier.padding(horizontal = 24.dp).semantics { heading() }, style = Type.bar, color = palette.title)
+    val low = lowScreen()
+    Sheet(onDismiss, handle = !low) {
+        Column(Modifier.fillMaxHeight(if (low) 1f else 0.92f)) {
+            if (!low) Text("태어난 곳", Modifier.padding(horizontal = 24.dp).semantics { heading() }, style = Type.bar, color = palette.title)
             Row(
                 Modifier.padding(horizontal = 24.dp, vertical = 12.dp).fillMaxWidth().clip(CircleShape).background(palette.background).heightIn(min = 52.dp).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -410,7 +473,8 @@ private fun PlaceSheet(places: List<Place>, onDismiss: () -> Unit, onPick: (Plac
             }
         }
     }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    // 낮은 화면(가로)에서는 키보드가 목록을 다 가려서, 찾기 칸을 눌러야 연다.
+    LaunchedEffect(Unit) { if (!low) focus.requestFocus() }
 }
 
 @Composable

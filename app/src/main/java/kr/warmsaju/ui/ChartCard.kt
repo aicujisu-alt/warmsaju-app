@@ -60,7 +60,10 @@ fun ChartCard(r: Report) {
         Elements(r.elements, r.pillars.any { it.unknown })
         r.checks.forEach { CheckItem(it) }
         if (open) Column(Modifier.padding(top = 20.dp, start = 8.dp, end = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("표는 오른쪽 태어난 해부터 왼쪽으로 읽어요. 위아래 굵은 글자는 그 자리가 '나'와 맺는 관계예요. 그 밑은 아랫글자에 숨은 글자(지장간), 맨 밑은 '나'의 힘이 자라고 쉬는 단계(12운성)예요.", style = Type.small, color = palette.sub)
+            Text(
+                if (bigText()) "태어난 해부터 아래로 읽어요. 작은 글씨는 차례로 윗글자와 아랫글자가 '나'와 맺는 관계, 아랫글자에 숨은 글자(지장간), '나'의 힘이 자라고 쉬는 단계(12운성)예요."
+                else "표는 오른쪽 태어난 해부터 왼쪽으로 읽어요. 위아래 굵은 글자는 그 자리가 '나'와 맺는 관계예요. 그 밑은 아랫글자에 숨은 글자(지장간), 맨 밑은 '나'의 힘이 자라고 쉬는 단계(12운성)예요.",
+                style = Type.small, color = palette.sub)
             Rich(r.meNote, style = Type.item)
             Divider()
             r.terms.forEach { Term(it) }
@@ -87,18 +90,21 @@ private fun Pillar.spoken(detail: Boolean) = if (unknown) "$label, 모름" else 
     append(label)
     if (key == "day") append(", 나")
     append(". 윗글자 $stemKo, ${elementPlain(stemElement)}. 아랫글자 $branchKo, ${elementPlain(branchElement)}.")
-    if (detail) append(" ${if (key == "day") "" else "$stemTenGod, "}$branchTenGod, $stage${if (empty) ", 빈자리" else ""}.")
+    if (detail) append(" ${if (key == "day") "" else "$stemTenGod, "}$branchTenGod, $stage${if (empty.isEmpty()) "" else ", $empty"}.")
 }
 
 @Composable
 private fun Pillars(pillars: List<Pillar>, detail: Boolean) {
     // 글자를 많이 키우면 네 칸이 좁아져 기둥마다 한 줄로 바꾼다.
-    if (LocalDensity.current.fontScale >= 1.5f) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (bigText()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         pillars.reversed().forEach { p ->
-            Row(Modifier.fillMaxWidth().mine(p).padding(8.dp).clearAndSetSemantics { contentDescription = p.spoken(detail) }, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(p.label + if (p.key == "day") "\n나" else "", Modifier.weight(1f), style = Type.label, color = if (p.key == "day") palette.accent else palette.sub)
-                Glyph(p.stem, p.stemKo, p.stemElement, p.unknown, Modifier.widthIn(min = 84.dp))
-                Glyph(p.branch, p.branchKo, p.branchElement, p.unknown, Modifier.widthIn(min = 84.dp))
+            Column(Modifier.fillMaxWidth().mine(p).padding(8.dp).clearAndSetSemantics { contentDescription = p.spoken(detail) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(p.label + if (p.key == "day") "\n나" else "", Modifier.weight(1f), style = Type.label, color = if (p.key == "day") palette.accent else palette.sub)
+                    Glyph(p.stem, p.stemKo, p.stemElement, p.unknown, Modifier.widthIn(min = 84.dp))
+                    Glyph(p.branch, p.branchKo, p.branchElement, p.unknown, Modifier.widthIn(min = 84.dp))
+                }
+                if (detail && !p.unknown) Text(listOf(if (p.key == "day") "나" else p.stemTenGod, p.branchTenGod, p.hidden, p.stage, p.empty).filter { it.isNotEmpty() }.joinToString(" · "), style = Type.small, color = palette.sub)
             }
         }
     } else Row(Modifier.semantics { isTraversalGroup = true }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -116,12 +122,15 @@ private fun Pillars(pillars: List<Pillar>, detail: Boolean) {
                 if (detail && !p.unknown) {
                     Text(p.branchTenGod, style = Type.label, color = palette.sub)
                     Text(p.hidden, style = Type.small, color = palette.sub, textAlign = TextAlign.Center)
-                    Text(p.stage + if (p.empty) "\n빈자리" else "", style = Type.small, color = palette.sub, textAlign = TextAlign.Center)
+                    Text(p.stage + if (p.empty.isEmpty()) "" else "\n" + p.empty.replace("(", "\n("), style = Type.small, color = palette.sub, textAlign = TextAlign.Center)
                 }
             }
         }
     }
 }
+
+@Composable
+private fun bigText() = LocalDensity.current.fontScale >= 1.5f
 
 @Composable
 private fun Modifier.mine(p: Pillar) =
@@ -185,7 +194,7 @@ private fun CheckItem(check: Check) {
 private fun Term(t: Pair2) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.semantics(mergeDescendants = true) {}) {
-            Text(t.k, Modifier.width(112.dp), style = Type.small, color = palette.sub)
+            Text(t.k, Modifier.width(112.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.4f)), style = Type.small, color = palette.sub)
             Text(t.v, Modifier.weight(1f), style = Type.small, color = palette.body)
         }
         if (t.varies) VariesTag()

@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kr.warmsaju.share.cleanShared
 import kr.warmsaju.ui.AboutScreen
+import kr.warmsaju.ui.ConfirmDialog
 import kr.warmsaju.ui.HomeScreen
 import kr.warmsaju.ui.InputScreen
 import kr.warmsaju.ui.Loading
@@ -38,6 +39,7 @@ class MainActivity : ComponentActivity() {
 private fun Root(vm: AppViewModel) {
     val people by vm.people.collectAsState()
     val broken by vm.storeBroken.collectAsState()
+    val saveFailed by vm.saveFailed.collectAsState()
     val report by vm.report.collectAsState()
     val stack by vm.stack.collectAsState(vm.currentStack)
     val holder = rememberSaveableStateHolder()
@@ -47,7 +49,9 @@ private fun Root(vm: AppViewModel) {
     // 떠난 화면의 내용은 버린다. 안 그러면 '사주 추가'에 앞 사람 정보가 남아 있다.
     val seen = remember { mutableSetOf<String>() }
     LaunchedEffect(stack) {
-        val alive = stack.map(Screen::save).toSet()
+        val open = stack.map(Screen::save).toSet()
+        // 한 사람을 보는 동안에는 부마다 읽던 자리를 남겨 둔다.
+        val alive = open + seen.filter { it.startsWith("reading/") && "summary/${it.split("/")[1]}" in open }
         (seen - alive).forEach(holder::removeState)
         seen.clear(); seen += alive
     }
@@ -56,21 +60,25 @@ private fun Root(vm: AppViewModel) {
     holder.SaveableStateProvider(screen.save()) {
         when (screen) {
             Screen.Home -> {
-                HomeScreen(list, broken, { vm.open(Screen.Summary(it.id)) }, { vm.open(Screen.Input(null)) }, { vm.open(Screen.Input(it.id)) }, { vm.delete(it.id) }, { vm.open(Screen.About) })
-                LaunchedEffect(Unit) { vm.engine.warmUp() }
+                HomeScreen(list, broken, { vm.open(Screen.Summary(it.id)) }, vm::add, { vm.open(Screen.Input(it.id)) }, { vm.delete(it.id) }, { vm.open(Screen.About) })
+                LaunchedEffect(Unit) { runCatching { vm.engine.warmUp() } } // 미리 켜 둔다. 오류는 풀이를 열 때 알린다.
             }
             Screen.About -> AboutScreen(vm.engine.version, vm::back)
-            is Screen.Input -> InputScreen(vm.person(screen.id), vm.engine, vm.places, vm::back, vm::save)
+            is Screen.Input -> InputScreen(screen.id, vm.person(screen.id), vm.engine, vm.places, vm::back, vm::save)
             is Screen.Summary, is Screen.Reading -> {
                 val id = if (screen is Screen.Summary) screen.id else (screen as Screen.Reading).id
-                val person = list.find { it.id == id } ?: return@SaveableStateProvider
+                val person = list.find { it.id == id }
+                // 목록을 읽지 못했거나 지운 사람이면 빈 화면 대신 홈으로 간다.
+                if (person == null) { LaunchedEffect(Unit) { vm.home() }; return@SaveableStateProvider }
                 // 다시 켰을 때 날짜가 바뀌었으면 새 날짜로 만든다.
                 LifecycleResumeEffect(person) { vm.load(id); onPauseOrDispose {} }
                 // 앞서 본 다른 사람의 풀이가 잠깐 비치지 않게 한다.
                 val state = report.takeIf { it.id == id } ?: ReportState.Loading(id)
                 val ready = state as? ReportState.Ready
-                if (screen is Screen.Reading && ready != null)
-                    ReadingScreen(ready.report, screen.part, vm::back) { vm.replace(Screen.Reading(id, it)) }
+                if (screen is Screen.Reading && ready != null) {
+                    LaunchedEffect(screen.part) { vm.read(id, screen.part) }
+                    ReadingScreen(person.name, ready.report, screen.part, vm::back) { vm.replace(Screen.Reading(id, it)) }
+                }
                 else if (screen is Screen.Reading) OneScreen("", vm::back) { item { Loading() } }
                 else SummaryScreen(
                     person, state, vm::back, { vm.open(Screen.Reading(id, it)) }, { vm.open(Screen.Input(id)) }, { vm.delete(id) },
@@ -80,4 +88,5 @@ private fun Root(vm: AppViewModel) {
             }
         }
     }
+    if (saveFailed) ConfirmDialog("저장하지 못했어요", "저장 공간을 확인해 주세요. 지금 넣은 내용은 앱을 닫으면 사라져요.", "다시 저장", vm::ignoreSaveFailure, "닫기", danger = false, onConfirm = vm::write)
 }

@@ -24,6 +24,7 @@ data class Person(
     val children: String? = null,
     val work: String? = null,
     val answers: Map<String, Boolean> = emptyMap(),
+    val read: Int = 0, // 마지막으로 읽던 부. '이어서 읽기'에 쓴다.
     // 홈 카드에 쓰는 글. 엔진이 바뀌면 다시 만든다.
     val alias: String = "",
     val line: String = "",

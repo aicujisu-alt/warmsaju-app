@@ -3,8 +3,10 @@ package kr.warmsaju.ui
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -23,6 +26,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -34,7 +39,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import kr.warmsaju.R
 import kr.warmsaju.data.Block
 import kr.warmsaju.data.Decade
@@ -43,12 +50,24 @@ import kr.warmsaju.data.Pair2
 import kr.warmsaju.data.Report
 import kr.warmsaju.data.YearRow
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ReadingScreen(report: Report, index: Int, onBack: () -> Unit, onPart: (Int) -> Unit) = key(index) {
+fun ReadingScreen(name: String, report: Report, index: Int, onBack: () -> Unit, onPart: (Int) -> Unit) = key(index) {
     val part = report.parts[index]
     val last = index == report.parts.lastIndex
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    // 이어지는 문단은 한 카드에 담고, 표와 연표는 따로 둔다.
+    val sections = remember(part) { part.sections.map { it to groups(it.blocks) } }
+    val jump = part.sections.size >= 4
     OneScreen(
-        title = part.title, onBack = onBack, hideBottomOnScroll = true, listState = rememberLazyListState(),
+        title = part.title, onBack = onBack, subtitle = "${name}님 · ${index + 1}/${report.parts.size}", hideBottomOnScroll = true, listState = list,
+        header = {
+            Text(part.title, Modifier.semantics { heading() }, style = Type.hero, color = palette.title, textAlign = TextAlign.Center)
+            // 첫 부의 여는 글은 요약 맨 위에서 이미 읽었다.
+            if (index > 0 && part.aha.isNotEmpty()) Rich(part.aha, Modifier.fillMaxWidth().padding(start = 4.dp, top = 16.dp), style = Type.opening, color = palette.title)
+            if (index > 0 && part.ahaVaries) VariesTag(Modifier.padding(top = 10.dp))
+        },
         bottom = {
             PillBar(
                 "이전", if (index > 0) { { onPart(index - 1) } } else null,
@@ -56,21 +75,26 @@ fun ReadingScreen(report: Report, index: Int, onBack: () -> Unit, onPart: (Int) 
             )
         },
     ) {
-        if (part.aha.isNotEmpty()) item {
-            Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
-                Rich(part.aha, style = Type.opening, color = palette.title)
-                if (part.ahaVaries) VariesTag(Modifier.padding(top = 10.dp))
-            }
-        }
-        part.sections.forEach { s ->
-            item {
-                Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 4.dp)) {
-                    Text(s.name, style = Type.label, color = palette.accent)
-                    Text(s.title, Modifier.semantics { heading() }, style = Type.section, color = palette.title)
+        if (jump) item {
+            FlowRow(Modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                sections.forEachIndexed { i, (s, _) ->
+                    // 머리말과 이 줄 다음부터, 앞선 장들의 제목과 카드를 센다.
+                    val at = 2 + sections.take(i).sumOf { 1 + it.second.size }
+                    Box(Modifier.clip(CircleShape).clickable(role = Role.Button) { scope.launch { list.animateScrollToItem(at) } }.heightIn(min = 48.dp), Alignment.Center) {
+                        Text(s.name, Modifier.clip(CircleShape).background(palette.card).border(1.dp, palette.edge, CircleShape).padding(horizontal = 14.dp, vertical = 7.dp), style = Type.label, color = palette.accent)
+                    }
                 }
             }
-            // 이어지는 문단은 한 카드에 담고, 표와 연표는 따로 둔다.
-            groups(s.blocks).forEach { g -> item { BlockGroup(g) } }
+        }
+        sections.forEach { (s, groups) ->
+            item {
+                Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 4.dp)) {
+                    if (s.name != part.title) Text(s.name, style = Type.label, color = palette.accent)
+                    Text(s.title, Modifier.semantics { heading() }, style = Type.section, color = palette.title)
+                    if (s.varies) VariesTag(Modifier.padding(top = 8.dp))
+                }
+            }
+            groups.forEach { g -> item { BlockGroup(g) } }
         }
         if (part.title == "운을 여는 습관") item { Text("왜 이 기운인지는 '풀이 근거'에 있어요.", Modifier.padding(horizontal = 24.dp, vertical = 12.dp), style = Type.item, color = palette.sub) }
         if (last) item { Text("${report.asOf} 기준 풀이", Modifier.fillMaxWidth().padding(24.dp), style = Type.small, color = palette.sub) }
@@ -125,7 +149,7 @@ private fun CardRow(c: Pair2) {
 @Composable
 private fun DecadeList(items: List<Decade>) {
     val current = items.indexOfFirst { it.now }
-    Text("○ 순조  – 무난  △ 유의  ! 주의\n주의와 유의는 나쁜 일이 정해졌다는 뜻이 아니라, 한 번 더 살펴보라는 표시예요.", Modifier.padding(12.dp), style = Type.small, color = palette.sub)
+    Text("○ 순조  – 무난  △ 살핌  ! 조심\n살핌과 조심은 나쁜 일이 정해졌다는 뜻이 아니라, 한 번 더 살펴보라는 표시예요.", Modifier.padding(12.dp), style = Type.small, color = palette.sub)
     items.forEachIndexed { i, d ->
         val past = i < current
         Column(
@@ -157,8 +181,7 @@ private fun YearItem(y: YearRow, first: Boolean) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text(y.year, style = Type.strong, color = palette.title)
-                VerdictTag(y.verdict)
-                Text(y.name, style = Type.label, color = palette.accent)
+                if (y.verdict.isNotEmpty()) VerdictTag(y.verdict)
             }
             Icon(painterResource(R.drawable.ic_down), null, Modifier.size(16.dp).rotate(if (open) 180f else 0f), tint = palette.sub)
         }
@@ -180,10 +203,11 @@ private fun MonthItem(m: MonthRow) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(m.range + if (m.now) " · 지금" else "", style = Type.item, color = palette.title)
+            Text(m.range + if (m.now) " · 지금" else "", style = Type.label, color = palette.title)
+            Text(m.say, style = Type.item, color = palette.body)
             Text("${m.ganzhi} · ${m.tenGod} · ${m.stage}", style = Type.small, color = palette.sub)
             if (m.varies) VariesTag()
         }
-        VerdictTag(m.verdict)
+        if (m.verdict.isNotEmpty()) VerdictTag(m.verdict)
     }
 }

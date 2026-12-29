@@ -20,6 +20,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import kr.warmsaju.data.Report
 import kr.warmsaju.data.SajuEngine
+import kr.warmsaju.data.plain
 import kr.warmsaju.ui.ReadingScreen
 import kr.warmsaju.ui.SajuTheme
 import org.junit.Assert.assertEquals
@@ -41,7 +42,7 @@ class ScreenTest {
     @Test fun 읽기_화면에_풀이가_빠짐없이_나온다() {
         var report by mutableStateOf<Report?>(null)
         var part by mutableIntStateOf(0)
-        rule.setContent { SajuTheme { report?.let { ReadingScreen(it, part, {}) {} } } }
+        rule.setContent { SajuTheme { report?.let { ReadingScreen("홍길동", it, part, {}) {} } } }
         for (p in samples) {
             val r = runBlocking { engine.report(p, NOW) }
             val seen = mutableSetOf<String>()
@@ -58,7 +59,8 @@ class ScreenTest {
                 }
             }
             val all = seen.joinToString("\n")
-            assertEquals(p.name, emptyList<String>(), r.texts().filter { it !in all })
+            // 첫 부의 여는 글은 요약 화면에 있다.
+            assertEquals(p.name, emptyList<String>(), (r.texts() - r.parts[0].aha.plain()).filter { it !in all })
         }
     }
 }

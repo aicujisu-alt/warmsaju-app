@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,20 +52,21 @@ fun SummaryScreen(
 ) {
     var deleting by rememberSaveable { mutableStateOf(false) }
     var sharing by rememberSaveable { mutableStateOf(false) }
-    val list = rememberLazyListState()
     val r = (state as? ReportState.Ready)?.report
+    // 풀이가 나온 뒤에 목록 상태를 되살린다. 만드는 동안의 짧은 목록에 맞추면 보던 자리를 잃는다.
+    val list = if (r == null) rememberLazyListState() else key("ready") { rememberLazyListState() }
     OneScreen(
         title = "${person.name}님", onBack = onBack, listState = list,
-        actions = { OverflowMenu("정보 수정" to onEdit, "삭제" to { deleting = true }) },
+        actions = { OverflowMenu("정보 수정" to onEdit, "삭제" to { deleting = true }, label = "${person.name}님 옵션") },
         header = r?.let {
             {
                 Text("${person.name}님은", style = Type.item, color = palette.sub)
                 Text(r.alias, Modifier.padding(vertical = 4.dp).semantics { heading() }, style = Type.hero, color = palette.accent, textAlign = TextAlign.Center)
-                Text(r.line, style = Type.opening.copy(lineBreak = LineBreak.Heading), color = palette.title, textAlign = TextAlign.Center)
+                Text(r.line.replaceFirst(", ", ",\n"), style = Type.opening.copy(lineBreak = LineBreak.Heading), color = palette.title, textAlign = TextAlign.Center)
                 if (r.lineVaries) VariesTag(Modifier.padding(top = 10.dp))
             }
         },
-        bottom = r?.let { { PillBar("공유", { sharing = true }, "처음부터 읽기") { onRead(0) } } },
+        bottom = r?.let { { val at = person.read.coerceIn(r.parts.indices); PillBar("공유", { sharing = true }, if (at > 0) "이어서 읽기 (${at + 1}/${r.parts.size})" else "처음부터 읽기") { onRead(at) } } },
     ) {
         if (r == null) {
             item { if (state is ReportState.Failed) FailedCard(onRetry) else Loading() }
@@ -90,7 +94,9 @@ fun SummaryScreen(
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(p.title, style = Type.label, color = palette.accent)
                         Text(p.preview, style = Type.strong, color = palette.title, maxLines = 3)
-                        Text(p.sections.joinToString(" · ") { it.name.replace(" · ", "·") }, style = Type.small, color = palette.sub)
+                        if (p.previewVaries) VariesTag()
+                        val names = p.sections.joinToString(" · ") { it.name.replace(" · ", "·") }
+                        if (names != p.title) Text(names, style = Type.small, color = palette.sub)
                     }
                     Icon(painterResource(R.drawable.ic_next), null, Modifier.padding(start = 12.dp).size(16.dp), tint = palette.sub)
                 }
@@ -131,18 +137,20 @@ private fun NowCard(r: Report) {
     CardBox {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             r.now.forEach { Text("· $it", style = Type.item, color = palette.body) }
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.accentSoft).padding(16.dp)) { Text(r.next, style = Type.strong, color = palette.accent) }
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.accentSoft).padding(16.dp)) { Text(r.next.replace("월 ", "월\u00A0"), style = Type.strong, color = palette.accent) }
             if (r.nowVaries) VariesTag()
-            if (r.now.any { it.contains("조심할") }) Text("'조심할 흐름'은 나쁜 일이 정해졌다는 뜻이 아니라, 한 번 더 살펴보라는 신호예요.", style = Type.small, color = palette.sub)
+            if (r.now.any { it.contains("조심할") || it.contains("살필") }) Text("나쁜 일이 정해졌다는 뜻이 아니라, 한 번 더 살펴보라는 신호예요.", style = Type.small, color = palette.sub)
             Divider()
-            Text("나에게 꼭 필요한 기운", style = Type.label, color = palette.sub)
-            Text(r.need, style = Type.item, color = palette.body)
+            Text(if (r.minor) "아이에게 꼭 필요한 기운" else "나에게 꼭 필요한 기운", style = Type.label, color = palette.sub)
+            Text(r.need, style = Type.strong, color = palette.title)
+            Text(r.habit, style = Type.item, color = palette.body)
             if (r.needVaries) VariesTag()
         }
     }
 }
 
 /** 지나온 해 맞춰 보기. 근거는 답한 뒤에 보인다 — 먼저 보이면 답을 이끈다. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PastCard(past: List<PastQuestion>, answers: Map<String, Boolean>, onAnswer: (String, Boolean?) -> Unit, onEdit: () -> Unit) {
     var at by rememberSaveable { mutableIntStateOf(past.indexOfFirst { it.key !in answers }.coerceAtLeast(0)) }
@@ -159,22 +167,17 @@ private fun PastCard(past: List<PastQuestion>, answers: Map<String, Boolean>, on
             Text(if (given) "맞아요. 그해를 이렇게 읽은 까닭이에요." else "그럴 수 있어요. 이 글자를 보고 여쭤본 거예요.", style = Type.strong, color = palette.body)
             Text(q.why, Modifier.padding(top = 4.dp), style = Type.item, color = palette.sub)
             if (q.varies) VariesTag(Modifier.padding(top = 8.dp))
-            SoftButton("답 바꾸기", Modifier.padding(top = 12.dp)) { onAnswer(q.key, null) }
         }
         if (all.size >= 2 && all.none { it }) {
             Text("지나온 해와는 잘 맞지 않네요. 태어난 시각과 양력·음력을 확인해 보세요. 입력이 맞다면 이 풀이는 가볍게만 봐 주세요.", Modifier.padding(top = 16.dp), style = Type.item, color = palette.title)
             SoftButton("입력 확인", Modifier.padding(top = 12.dp), onEdit)
         } else if (all.size == past.size) Text("답해 주셔서 고마워요. 맞은 개수가 풀이의 정확도를 뜻하지는 않아요.", Modifier.padding(top = 16.dp), style = Type.small, color = palette.sub)
-        if (past.size > 1) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextAction("이전 질문", at > 0) { at-- }
-            TextAction(if (given == null) "잘 모르겠어요" else "다음 질문", at < past.lastIndex) { at++ }
+        // 답한 뒤에는 다음으로 가는 쪽을 도드라지게 한다.
+        if (given != null && at < past.lastIndex) SoftButton("다음 질문", Modifier.fillMaxWidth().padding(top = 16.dp)) { at++ }
+        FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (at > 0) TextAction("이전 질문") { at-- }
+            if (given != null) TextAction("답 바꾸기") { onAnswer(q.key, null) }
+            else if (at < past.lastIndex) TextAction("잘 모르겠어요") { at++ }
         }
-    }
-}
-
-@Composable
-private fun TextAction(text: String, enabled: Boolean, onClick: () -> Unit) {
-    Box(Modifier.clip(RoundedCornerShape(24.dp)).clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 14.dp)) {
-        Text(text, style = Type.label, color = if (enabled) palette.accent else palette.line)
     }
 }

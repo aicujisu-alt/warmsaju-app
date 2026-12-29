@@ -23,13 +23,13 @@ data class Decade(
 
 @Serializable
 data class YearRow(
-    val year: String, val name: String, val topic: String, val todo: String, val `when`: String,
+    val year: String, val topic: String, val todo: String, val `when`: String,
     val watch: String, val basis: String, val verdict: String, val varies: Boolean = false,
 )
 
 @Serializable
 data class MonthRow(
-    val range: String, val ganzhi: String, val tenGod: String, val stage: String, val verdict: String,
+    val range: String, val say: String, val ganzhi: String, val tenGod: String, val stage: String, val verdict: String,
     val now: Boolean, val varies: Boolean = false,
 )
 
@@ -54,11 +54,11 @@ sealed interface Block {
 }
 
 @Serializable
-data class Section(val name: String, val title: String, val blocks: List<Block>)
+data class Section(val name: String, val title: String, val blocks: List<Block>, val varies: Boolean = false)
 
 @Serializable
 data class Part(
-    val title: String, val preview: String, val aha: List<Span>, val ahaVaries: Boolean, val sections: List<Section>,
+    val title: String, val preview: String, val previewVaries: Boolean, val aha: List<Span>, val ahaVaries: Boolean, val sections: List<Section>,
 )
 
 @Serializable
@@ -66,7 +66,7 @@ data class Pillar(
     val key: String, val label: String,
     val stem: String, val stemKo: String, val stemElement: String, val stemTenGod: String,
     val branch: String, val branchKo: String, val branchElement: String, val branchTenGod: String,
-    val hidden: String, val stage: String, val empty: Boolean, val unknown: Boolean,
+    val hidden: String, val stage: String, val empty: String, val unknown: Boolean,
 )
 
 @Serializable
@@ -89,7 +89,7 @@ data class Report(
     val alias: String, val line: String, val lineVaries: Boolean,
     val age: Int, val minor: Boolean, val notice: String, val asOf: String,
     val pillars: List<Pillar>, val meNote: List<Span>, val elements: List<ElementCount>, val terms: List<Pair2>,
-    val me: String, val need: String, val needVaries: Boolean,
+    val me: String, val need: String, val habit: String, val needVaries: Boolean,
     val now: List<String>, val next: String, val nowVaries: Boolean,
     val checks: List<Check>, val basis: List<Pair2>, val past: List<PastQuestion>,
     val parts: List<Part>, val closing: String, val wit: String,

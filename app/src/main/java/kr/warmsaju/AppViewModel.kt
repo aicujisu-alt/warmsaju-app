@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
@@ -19,11 +20,12 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kr.warmsaju.data.Person
 import kr.warmsaju.data.Report
+import kr.warmsaju.share.cleanShared
 
 sealed interface Screen {
     data object Home : Screen
     data object About : Screen
-    data class Input(val id: String?) : Screen
+    data class Input(val id: String) : Screen // 새 사람이면 아직 목록에 없는 번호다.
     data class Summary(val id: String) : Screen
     data class Reading(val id: String, val part: Int) : Screen
 
@@ -31,7 +33,7 @@ sealed interface Screen {
     fun save() = when (this) {
         Home -> "home"
         About -> "about"
-        is Input -> "input/${id.orEmpty()}"
+        is Input -> "input/$id"
         is Summary -> "summary/$id"
         is Reading -> "reading/$id/$part"
     }
@@ -41,7 +43,7 @@ sealed interface Screen {
             val p = s.split("/")
             return when (p[0]) {
                 "about" -> About
-                "input" -> Input(p[1].ifEmpty { null })
+                "input" -> Input(p[1])
                 "summary" -> Summary(p[1])
                 "reading" -> Reading(p[1], p[2].toInt())
                 else -> Home
@@ -68,6 +70,8 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
     /** null이면 아직 읽는 중이다. */
     private val _people = MutableStateFlow<List<Person>?>(null)
     val people: StateFlow<List<Person>?> = _people
+    private val _saveFailed = MutableStateFlow(false)
+    val saveFailed: StateFlow<Boolean> = _saveFailed
     private val _storeBroken = MutableStateFlow(false)
     val storeBroken: StateFlow<Boolean> = _storeBroken
 
@@ -90,20 +94,26 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
         }
     }
 
-    fun open(screen: Screen) { saved["stack"] = ArrayList(stackState.value + screen.save()) }
+    /** 두 번 빠르게 눌러도 같은 화면이 겹쳐 열리지 않게 한다. */
+    fun open(screen: Screen) { if (currentStack.last()::class != screen::class) saved["stack"] = ArrayList(stackState.value + screen.save()) }
     fun replace(screen: Screen) { saved["stack"] = ArrayList(stackState.value.dropLast(1) + screen.save()) }
     fun back() { if (stackState.value.size > 1) saved["stack"] = ArrayList(stackState.value.dropLast(1)) }
 
-    fun person(id: String?) = _people.value?.find { it.id == id }
+    fun add() = open(Screen.Input(UUID.randomUUID().toString()))
+    fun home() { saved["stack"] = arrayListOf("home") }
+
+    fun person(id: String) = _people.value?.find { it.id == id }
 
     /** 같은 사람을 같은 날 다시 열면 만들어 둔 풀이를 쓴다. 날짜가 바뀌면 새로 만든다. */
     fun load(id: String, retry: Boolean = false) {
         val person = person(id) ?: return
-        val key = person.copy(answers = emptyMap(), alias = "", line = "", engine = "") to LocalDate.now(KOREA)
+        val key = person.copy(answers = emptyMap(), read = 0, alias = "", line = "", engine = "") to LocalDate.now(KOREA)
         if (key == reportKey && !retry) return
+        // 날짜만 바뀌었으면 새 풀이가 될 때까지 보던 풀이를 둔다. 읽던 자리를 잃지 않는다.
+        val keep = reportKey?.first == key.first && _report.value is ReportState.Ready
         reportKey = key
         reportJob?.cancel()
-        _report.value = ReportState.Loading(id)
+        if (!keep) _report.value = ReportState.Loading(id)
         reportJob = viewModelScope.launch {
             _report.value = try {
                 ReportState.Ready(id, engine.report(person, System.currentTimeMillis()))
@@ -119,17 +129,17 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
     suspend fun reportForSharing(person: Person, hide: Boolean) = engine.report(person, System.currentTimeMillis(), hideName = hide)
 
     /** 저장하고 요약을 연다. 고친 사람이면 지나온 해에 답한 내용을 지키지 않는다(질문이 달라진다). */
-    fun save(draft: Person) {
-        val isNew = draft.id.isEmpty()
-        val person = if (isNew) draft.copy(id = UUID.randomUUID().toString()) else draft
-        update { list -> if (isNew) list + person else list.map { if (it.id == person.id) person else it } }
+    fun save(person: Person) {
+        // 새로 넣은 사람은 맨 위에 둔다.
+        update { list -> if (list.none { it.id == person.id }) listOf(person) + list else list.map { if (it.id == person.id) person else it } }
         refreshCards()
         val rest = stackState.value.dropLast(1).filterNot { it == Screen.Summary(person.id).save() }
         saved["stack"] = ArrayList(rest + Screen.Summary(person.id).save())
     }
 
     fun delete(id: String) {
-        saved["stack"] = arrayListOf("home")
+        home()
+        cleanShared(app, all = true) // 보내려고 만든 파일에도 이름이 있다.
         update { list -> list.filterNot { it.id == id } }
     }
 
@@ -137,12 +147,23 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
         list.map { if (it.id != id) it else it.copy(answers = if (yes == null) it.answers - key else it.answers + (key to yes)) }
     }
 
+    fun read(id: String, part: Int) { if (person(id)?.read != part) update { list -> list.map { if (it.id == id) it.copy(read = part) else it } } }
+
     private fun update(change: (List<Person>) -> List<Person>) {
         // 목록을 읽기 전에는 화면이 뜨지 않는다. 그래도 빈 목록으로 파일을 덮는 일은 막는다.
         _people.value = change(_people.value ?: return)
-        // 마지막 상태만 디스크에 남으면 된다. 자물쇠 안에서 그때의 최신 값을 쓴다.
-        viewModelScope.launch(Dispatchers.IO) { writing.withLock { app.store.save(_people.value.orEmpty()) } }
+        write()
     }
+
+    /** 마지막 상태만 디스크에 남으면 된다. 자물쇠 안에서 그때의 최신 값을 쓴다. */
+    fun write() {
+        _saveFailed.value = false
+        viewModelScope.launch(Dispatchers.IO) {
+            writing.withLock { try { app.store.save(_people.value.orEmpty()) } catch (_: IOException) { _saveFailed.value = true } }
+        }
+    }
+
+    fun ignoreSaveFailure() { _saveFailed.value = false }
 
     /** 홈 카드에 쓰는 별명과 대표 문장. 엔진이 바뀐 사람만 다시 계산한다. */
     private fun refreshCards() = viewModelScope.launch {

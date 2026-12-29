@@ -1,7 +1,8 @@
 // 엔진과 어댑터를 묶어 앱 자산으로 넣는다.
 import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
@@ -20,5 +21,7 @@ await build({
   legalComments: "none",
   outfile,
 });
-writeFileSync(`${here}../app/src/main/assets/engine-version.txt`, version);
-console.log("warmsaju", version);
+// 뒤에 묶음 파일의 지문을 붙인다. 어댑터만 바뀌어도 홈 카드가 새로 만들어진다.
+const stamp = `${version}-${createHash("sha256").update(readFileSync(outfile)).digest("hex").slice(0, 8)}`;
+writeFileSync(`${here}../app/src/main/assets/engine-version.txt`, stamp);
+console.log("warmsaju", stamp);
