@@ -13,6 +13,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -75,7 +76,7 @@ fun ShareSheet(person: Person, reportFor: suspend (Boolean) -> Report, onDismiss
             Option("PDF로 전체 풀이", "처음부터 끝까지 모두") { make(".pdf", "application/pdf") { r, out -> writePdf(r, person, hide, out) } }
             Row(Modifier.fillMaxWidth().toggleable(hide, role = Role.Switch) { hide = it }.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("이름과 생년월일 가리기", Modifier.weight(1f), style = Type.item, color = palette.title)
-                Switch(hide, null)
+                Switch(hide, null, colors = SwitchDefaults.colors(checkedTrackColor = palette.accent, checkedThumbColor = palette.onAccent, uncheckedTrackColor = palette.sub, uncheckedThumbColor = palette.card, uncheckedBorderColor = palette.sub))
             }
             if (hide) Text("이름은 '당신'으로 바뀌어요. 다만 PDF에 남는 여덟 글자와 나이로 태어난 날을 짐작할 수 있어요.", style = Type.small, color = palette.sub)
             Text(status.ifEmpty { "다른 사람의 사주라면 보내기 전에 한번 물어봐 주세요." }, style = Type.small, color = palette.sub)

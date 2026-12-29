@@ -150,7 +150,7 @@ private fun Elements(elements: List<ElementCount>, six: Boolean) {
         elements.forEach { e ->
             val (ink, fill) = palette.element(e.name)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${elementPlain(e.name)}(${e.name})", Modifier.widthIn(min = 72.dp), style = Type.small, color = palette.body)
+                Text("${elementPlain(e.name)}(${e.name})", Modifier.width(72.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.6f)), style = Type.small, color = palette.body)
                 Row(Modifier.weight(1f).height(14.dp).clip(CircleShape).background(fill)) {
                     if (e.count > 0) Box(Modifier.weight(e.count.toFloat()).fillMaxHeight().clip(CircleShape).background(ink))
                     if (e.count < 8) Box(Modifier.weight(8f - e.count))

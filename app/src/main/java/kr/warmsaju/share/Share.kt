@@ -37,11 +37,13 @@ fun sendFile(context: Context, file: File, mime: String) {
 }
 
 // PDF와 이미지는 휴대폰의 글자 크기나 다크 모드와 상관없이 늘 같은 모양으로 그린다.
-internal fun paint(size: Float, color: Long, bold: Boolean = false) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+internal fun paint(size: Float, color: Long, bold: Boolean = false) = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
     textSize = size
     this.color = color.toInt()
     typeface = Typeface.create("sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL)
     textLocale = Locale.KOREA
+    // 글꼴이 쉼표와 마침표를 다른 글리프로 바꾸면 PDF에 글자 정보가 남지 않아, 검색과 화면 읽기가 문장 중간에서 끊긴다.
+    fontFeatureSettings = "'locl' 0, 'chws' 0, 'calt' 0"
 }
 
 internal fun styled(spans: List<Span>): CharSequence = SpannableStringBuilder().apply {
@@ -50,7 +52,7 @@ internal fun styled(spans: List<Span>): CharSequence = SpannableStringBuilder().
 
 internal fun layout(text: CharSequence, paint: TextPaint, width: Int, spacing: Float = 1.5f, align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL): StaticLayout =
     StaticLayout.Builder.obtain(text, 0, text.length, paint, width).setAlignment(align).setLineSpacing(0f, spacing).setIncludePad(false)
-        .setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY).apply {
+        .setBreakStrategy(if (align == Layout.Alignment.ALIGN_CENTER) Layout.BREAK_STRATEGY_BALANCED else Layout.BREAK_STRATEGY_HIGH_QUALITY).apply {
             if (Build.VERSION.SDK_INT >= 33) setLineBreakConfig(
                 LineBreakConfig.Builder().setLineBreakStyle(LineBreakConfig.LINE_BREAK_STYLE_STRICT).setLineBreakWordStyle(LineBreakConfig.LINE_BREAK_WORD_STYLE_PHRASE).build(),
             )

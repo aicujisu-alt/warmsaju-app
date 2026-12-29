@@ -188,7 +188,7 @@ fun Bridge(text: String) {
 fun PillBar(left: String, onLeft: (() -> Unit)?, right: String, onRight: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().shadow(8.dp, CircleShape).clip(CircleShape).background(palette.card).border(1.dp, palette.line, CircleShape).padding(6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onLeft != null) BarButton(left, palette.title, Color.Transparent, Modifier.weight(1f), onLeft)
         BarButton(right, palette.onAccent, palette.accent, Modifier.weight(if (onLeft != null) 1.4f else 1f), onRight)

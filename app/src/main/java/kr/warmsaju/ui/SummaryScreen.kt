@@ -32,6 +32,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -57,7 +58,7 @@ fun SummaryScreen(
             {
                 Text("${person.name}님은", style = Type.item, color = palette.sub)
                 Text(r.alias, Modifier.padding(vertical = 4.dp).semantics { heading() }, style = Type.hero, color = palette.accent, textAlign = TextAlign.Center)
-                Text(r.line, style = Type.opening, color = palette.title, textAlign = TextAlign.Center)
+                Text(r.line, style = Type.opening.copy(lineBreak = LineBreak.Heading), color = palette.title, textAlign = TextAlign.Center)
                 if (r.lineVaries) VariesTag(Modifier.padding(top = 10.dp))
             }
         },

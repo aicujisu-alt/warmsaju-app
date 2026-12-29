@@ -12,6 +12,9 @@ import kr.warmsaju.data.Report
 import kr.warmsaju.data.elementPlain
 import kr.warmsaju.ui.LightPalette
 
+/** '밖에서는 …, 속으로는 …'은 쉼표에서 줄을 바꾼다. */
+private fun twoLines(line: String) = line.replaceFirst(", ", ",\n")
+
 /** 대화방에 보낼 한 장. 조심할 흐름, 건강, 나이, 생년월일은 넣지 않는다. */
 fun drawShareImage(r: Report, person: Person, hide: Boolean): Bitmap {
     val w = 1080; val h = 1350; val margin = 96f; val inner = (w - margin * 2).toInt()
@@ -23,8 +26,8 @@ fun drawShareImage(r: Report, person: Person, hide: Boolean): Bitmap {
     // 위쪽 글 묶음의 높이를 먼저 재고 남는 자리 가운데에 놓는다.
     val who = layout(if (hide) "나는" else "${person.name}님은", paint(40f, SUB), inner, 1.4f, center)
     val alias = layout(r.alias, paint(96f, ACCENT, true), inner, 1.2f, center)
-    val big = layout(r.wit.ifEmpty { r.line }, paint(56f, TITLE, true), inner, 1.4f, center)
-    val small = if (r.wit.isEmpty()) null else layout(r.line, paint(38f, INK), inner, 1.5f, center)
+    val big = layout(r.wit.ifEmpty { twoLines(r.line) }, paint(56f, TITLE, true), inner, 1.4f, center)
+    val small = if (r.wit.isEmpty()) null else layout(twoLines(r.line), paint(38f, INK), inner, 1.5f, center)
     val foot = layout("네 것도 봐 줄게. 태어난 날이랑 시각 알려 줘.", paint(34f, SUB), inner, 1.4f, center)
     val chart = if (hide) 0f else 330f
     val parts = listOfNotNull(who to 8f, alias to 44f, big to 36f, small?.let { it to 0f })

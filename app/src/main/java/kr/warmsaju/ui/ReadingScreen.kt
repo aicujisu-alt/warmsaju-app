@@ -72,6 +72,7 @@ fun ReadingScreen(report: Report, index: Int, onBack: () -> Unit, onPart: (Int) 
             // 이어지는 문단은 한 카드에 담고, 표와 연표는 따로 둔다.
             groups(s.blocks).forEach { g -> item { BlockGroup(g) } }
         }
+        if (part.title == "운을 여는 습관") item { Text("왜 이 기운인지는 '풀이 근거'에 있어요.", Modifier.padding(horizontal = 24.dp, vertical = 12.dp), style = Type.item, color = palette.sub) }
         if (last) item { Text("${report.asOf} 기준 풀이", Modifier.fillMaxWidth().padding(24.dp), style = Type.small, color = palette.sub) }
     }
 }
@@ -124,6 +125,7 @@ private fun CardRow(c: Pair2) {
 @Composable
 private fun DecadeList(items: List<Decade>) {
     val current = items.indexOfFirst { it.now }
+    Text("○ 순조  – 무난  △ 유의  ! 주의\n주의와 유의는 나쁜 일이 정해졌다는 뜻이 아니라, 한 번 더 살펴보라는 표시예요.", Modifier.padding(12.dp), style = Type.small, color = palette.sub)
     items.forEachIndexed { i, d ->
         val past = i < current
         Column(

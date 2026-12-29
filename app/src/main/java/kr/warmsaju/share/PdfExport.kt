@@ -49,9 +49,9 @@ private class Sheet(private val footer: String) {
 
     fun ensure(height: Float) { if (y + height > BOTTOM) newPage() }
 
-    fun text(content: CharSequence, size: Float = 10.5f, color: Long = INK, bold: Boolean = false, before: Float = 6f, keep: Float = 0f, align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL) {
+    fun text(content: CharSequence, size: Float = 10.5f, color: Long = INK, bold: Boolean = false, before: Float = 9f, keep: Float = 0f, align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL) {
         if (content.isEmpty()) return
-        val l = layout(content, paint(size, color, bold), WIDTH, 1.6f, align)
+        val l = layout(content, paint(size, color, bold), WIDTH, 1.4f, align)
         y += before
         // 제목이 쪽 끝에 혼자 남지 않게 뒤따를 줄의 자리까지 본다.
         if (keep > 0) ensure(l.height + keep)
@@ -120,16 +120,16 @@ fun writePdf(r: Report, person: Person, hide: Boolean, out: OutputStream) {
 private fun heading(s: Sheet, title: String, over: String = "") {
     s.y += 16f
     if (over.isNotEmpty()) s.text(over, 9.5f, SUB, true, 0f, keep = 90f)
-    s.text(title, 14.5f, TITLE, true, 0f, keep = 60f)
+    s.text(title, 14.5f, TITLE, true, if (over.isEmpty()) 0f else 3f, keep = 60f)
 }
 
-private fun subheading(s: Sheet, title: String) = s.text(title, 11f, TITLE, true, 12f, keep = 40f)
+private fun subheading(s: Sheet, title: String) = s.text(title, 11f, TITLE, true, 14f, keep = 40f)
 
 private fun block(s: Sheet, b: Block) {
     when (b) {
         is Block.Paragraph -> {
             if (b.h.isNotEmpty()) subheading(s, b.h)
-            if (b.s.isNotEmpty()) s.text(styled(b.s + Span(mark(b.varies))))
+            if (b.s.isNotEmpty()) s.text(styled(b.s + Span(mark(b.varies))), before = if (b.h.isNotEmpty()) 4f else 9f)
         }
         is Block.Cards -> {
             if (b.title.isNotEmpty()) subheading(s, b.title)
