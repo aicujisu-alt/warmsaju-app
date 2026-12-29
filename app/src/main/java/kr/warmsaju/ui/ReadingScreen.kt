@@ -1,0 +1,187 @@
+package kr.warmsaju.ui
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.dp
+import kr.warmsaju.R
+import kr.warmsaju.data.Block
+import kr.warmsaju.data.Decade
+import kr.warmsaju.data.MonthRow
+import kr.warmsaju.data.Pair2
+import kr.warmsaju.data.Report
+import kr.warmsaju.data.YearRow
+
+@Composable
+fun ReadingScreen(report: Report, index: Int, onBack: () -> Unit, onPart: (Int) -> Unit) = key(index) {
+    val part = report.parts[index]
+    val last = index == report.parts.lastIndex
+    OneScreen(
+        title = part.title, onBack = onBack, hideBottomOnScroll = true, listState = rememberLazyListState(),
+        bottom = {
+            PillBar(
+                "이전", if (index > 0) { { onPart(index - 1) } } else null,
+                if (last) "요약으로 돌아가기" else "다음: ${report.parts[index + 1].title}", if (last) onBack else { { onPart(index + 1) } },
+            )
+        },
+    ) {
+        if (part.aha.isNotEmpty()) item {
+            Column(Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) {
+                Rich(part.aha, style = Type.opening, color = palette.title)
+                if (part.ahaVaries) VariesTag(Modifier.padding(top = 10.dp))
+            }
+        }
+        part.sections.forEach { s ->
+            item {
+                Column(Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 4.dp)) {
+                    Text(s.name, style = Type.label, color = palette.accent)
+                    Text(s.title, Modifier.semantics { heading() }, style = Type.section, color = palette.title)
+                }
+            }
+            // 이어지는 문단은 한 카드에 담고, 표와 연표는 따로 둔다.
+            groups(s.blocks).forEach { g -> item { BlockGroup(g) } }
+        }
+        if (last) item { Text("${report.asOf} 기준 풀이", Modifier.fillMaxWidth().padding(24.dp), style = Type.small, color = palette.sub) }
+    }
+}
+
+private fun groups(blocks: List<Block>): List<List<Block>> = blocks.fold(mutableListOf<MutableList<Block>>()) { out, b ->
+    if (b is Block.Paragraph && out.lastOrNull()?.last() is Block.Paragraph) out.last().add(b) else out.add(mutableListOf(b))
+    out
+}
+
+@Composable
+private fun BlockGroup(group: List<Block>) {
+    when (val b = group.first()) {
+        is Block.Paragraph -> CardBox {
+            group.forEachIndexed { i, p -> ParagraphItem(p as Block.Paragraph, i == 0) }
+        }
+        is Block.Cards -> CardBox {
+            if (b.title.isNotEmpty()) Text(b.title, Modifier.padding(bottom = 8.dp).semantics { heading() }, style = Type.strong, color = palette.title)
+            b.items.forEachIndexed { i, c -> if (i > 0) Divider(); CardRow(c) }
+        }
+        is Block.Decades -> CardBox(padding = PaddingValues(12.dp)) { DecadeList(b.items) }
+        is Block.Years -> CardBox(padding = PaddingValues(vertical = 12.dp)) {
+            Text(b.title, Modifier.padding(horizontal = 24.dp, vertical = 10.dp).semantics { heading() }, style = Type.strong, color = palette.title)
+            b.items.forEachIndexed { i, y -> YearItem(y, i == 0) }
+        }
+        is Block.Months -> CardBox(padding = PaddingValues(12.dp)) {
+            Text(b.title, Modifier.padding(horizontal = 12.dp, vertical = 10.dp).semantics { heading() }, style = Type.strong, color = palette.title)
+            b.items.forEach { MonthItem(it) }
+        }
+    }
+}
+
+@Composable
+private fun ParagraphItem(p: Block.Paragraph, first: Boolean) {
+    if (p.h.isNotEmpty()) Text(p.h, Modifier.padding(top = if (first) 0.dp else 22.dp).semantics { heading() }, style = Type.strong, color = palette.title)
+    if (p.s.isNotEmpty()) Rich(p.s, Modifier.padding(top = if (p.h.isNotEmpty()) 6.dp else if (first) 0.dp else 14.dp))
+    if (p.varies) VariesTag(Modifier.padding(top = 8.dp))
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CardRow(c: Pair2) {
+    FlowRow(Modifier.fillMaxWidth().padding(vertical = 12.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(c.k, Modifier.widthIn(min = 96.dp), style = Type.label, color = palette.sub)
+        Text(c.v, style = Type.item, color = palette.title)
+        if (c.varies) VariesTag()
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DecadeList(items: List<Decade>) {
+    val current = items.indexOfFirst { it.now }
+    items.forEachIndexed { i, d ->
+        val past = i < current
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if (d.now) palette.accentSoft else palette.card).padding(12.dp).semantics(mergeDescendants = true) {},
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            val head = d.head.split(" · ")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                Text(head[0], style = Type.bar, color = if (past) palette.sub else palette.title)
+                Text(head[1], style = Type.small, color = palette.sub)
+                VerdictTag(d.verdict)
+                if (d.now) Text("지금", style = Type.label, color = palette.accent)
+                if (d.varies) VariesTag()
+            }
+            if (d.s.isNotEmpty()) Rich(d.s, color = if (past) palette.sub else palette.body)
+            Text((listOf(d.ganzhi, d.basis) + head.drop(2)).joinToString(" · "), style = Type.small, color = palette.sub)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun YearItem(y: YearRow, first: Boolean) {
+    var open by rememberSaveable(y.year) { mutableStateOf(first) }
+    Column(
+        Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.semantics { stateDescription = if (open) "펼쳐짐" else "접힘" }.animateContentSize(tween(300, easing = OneEasing)).heightIn(min = 64.dp).padding(horizontal = 24.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                Text(y.year, style = Type.strong, color = palette.title)
+                VerdictTag(y.verdict)
+                Text(y.name, style = Type.label, color = palette.accent)
+            }
+            Icon(painterResource(R.drawable.ic_down), null, Modifier.size(16.dp).rotate(if (open) 180f else 0f), tint = palette.sub)
+        }
+        Text(y.topic, style = Type.item, color = palette.sub)
+        if (open) {
+            Text(y.todo, style = Type.body, color = palette.body)
+            if (y.`when`.isNotEmpty()) Text("결정하기 좋은 때 · ${y.`when`}", style = Type.strong, color = palette.accent)
+            if (y.watch.isNotEmpty()) Text("살필 것 · ${y.watch}", style = Type.item, color = palette.body)
+            Text(y.basis, style = Type.small, color = palette.sub)
+        }
+        if (y.varies) VariesTag()
+    }
+}
+
+@Composable
+private fun MonthItem(m: MonthRow) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if (m.now) palette.accentSoft else palette.card).padding(horizontal = 12.dp, vertical = 10.dp).semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(m.range + if (m.now) " · 지금" else "", style = Type.item, color = palette.title)
+            Text("${m.ganzhi} · ${m.tenGod} · ${m.stage}", style = Type.small, color = palette.sub)
+            if (m.varies) VariesTag()
+        }
+        VerdictTag(m.verdict)
+    }
+}

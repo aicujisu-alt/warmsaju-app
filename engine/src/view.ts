@@ -33,6 +33,8 @@ const ELEMENT_KO: Record<string, string> = { 목: "나무(목)", 화: "불(화)"
 const STEMS = "甲乙丙丁戊己庚辛壬癸";
 const elementOf = (stem: string) => "목목화화토토금금수수"[STEMS.indexOf(stem)];
 
+const TERM_KO: Record<string, string> = { 격국: "격국 (사주의 짜임)", 용신: "용신 (필요한 기운)", 공망: "공망 (빈자리)", 길신: "길신 (돕는 별)" };
+
 const isNotice = (s: Span[]) => join(s).startsWith("미리 알려 드릴 점");
 
 export type Built = { r: SajuResult; report: Report; parts: Part[]; notices: string[]; edits: Edit[] };
@@ -258,7 +260,7 @@ export function toView(input: Input, now: Date) {
       meNote: report.meNote,
       // 시각을 모르면 시주 두 글자를 빼고 여섯 글자만 센다.
       elements: report.elements.map((e) => ({ name: e.name, count: e.count - (unknown ? [hour.stemElement, hour.branchElement].filter((x) => x === e.name).length : 0) })),
-      terms: report.terms.map((t) => ({ k: t.k, v: t.v === "-" ? "없음" : t.v, varies: differs((x) => x.terms.find((y) => y.k === t.k)?.v) || undefined })),
+      terms: report.terms.map((t) => ({ k: TERM_KO[t.k] ?? t.k, v: t.v === "-" ? "없음" : t.v, varies: differs((x) => x.terms.find((y) => y.k === t.k)?.v) || undefined })),
       me: report.glance.find((g) => g.k === "나는")!.v,
       need: report.glance.find((g) => g.k === "꼭 필요한 기운")!.v,
       needVaries: differs((x) => x.glance.find((g) => g.k === "꼭 필요한 기운")?.v),

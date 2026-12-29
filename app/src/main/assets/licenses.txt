@@ -1,0 +1,15 @@
+QuickJS
+Copyright (c) 2017-2021 Fabrice Bellard, Charlie Gordon
+MIT License
+
+quickjs-kt
+Copyright dokar3
+Apache License 2.0
+
+Kotlin, kotlinx.coroutines, kotlinx.serialization
+Copyright JetBrains s.r.o. and contributors
+Apache License 2.0
+
+AndroidX, Jetpack Compose, Material Components
+Copyright The Android Open Source Project
+Apache License 2.0

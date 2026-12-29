@@ -1,0 +1,56 @@
+package kr.warmsaju.share
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.text.Layout
+import androidx.compose.ui.graphics.toArgb
+import java.io.OutputStream
+import kr.warmsaju.data.Person
+import kr.warmsaju.data.Report
+import kr.warmsaju.data.elementPlain
+import kr.warmsaju.ui.LightPalette
+
+/** 대화방에 보낼 한 장. 조심할 흐름, 건강, 나이, 생년월일은 넣지 않는다. */
+fun drawShareImage(r: Report, person: Person, hide: Boolean): Bitmap {
+    val w = 1080; val h = 1350; val margin = 96f; val inner = (w - margin * 2).toInt()
+    val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bitmap)
+    c.drawColor(0xFFF3F3F5.toInt())
+    c.drawRoundRect(RectF(40f, 40f, w - 40f, h - 40f), 64f, 64f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFCFCFF.toInt() })
+    val center = Layout.Alignment.ALIGN_CENTER
+    // 위쪽 글 묶음의 높이를 먼저 재고 남는 자리 가운데에 놓는다.
+    val who = layout(if (hide) "나는" else "${person.name}님은", paint(40f, SUB), inner, 1.4f, center)
+    val alias = layout(r.alias, paint(96f, ACCENT, true), inner, 1.2f, center)
+    val big = layout(r.wit.ifEmpty { r.line }, paint(56f, TITLE, true), inner, 1.4f, center)
+    val small = if (r.wit.isEmpty()) null else layout(r.line, paint(38f, INK), inner, 1.5f, center)
+    val foot = layout("네 것도 봐 줄게. 태어난 날이랑 시각 알려 줘.", paint(34f, SUB), inner, 1.4f, center)
+    val chart = if (hide) 0f else 330f
+    val parts = listOfNotNull(who to 8f, alias to 44f, big to 36f, small?.let { it to 0f })
+    val total = parts.sumOf { (l, gap) -> (l.height + gap).toDouble() }.toFloat()
+    val bottom = h - 110f - foot.height
+    var y = 100f + ((bottom - chart - 40f - 100f - total) / 2).coerceAtLeast(0f)
+    fun put(l: android.text.StaticLayout, at: Float) { c.save(); c.translate(margin, at); l.draw(c); c.restore() }
+    parts.forEach { (l, gap) -> put(l, y); y += l.height + gap }
+    if (!hide) {
+        val box = 140f; val gap = 20f; val left = (w - box * 4 - gap * 3) / 2; val top = bottom - chart
+        r.pillars.forEachIndexed { i, p ->
+            listOf(Triple(p.stem, p.stemKo, p.stemElement), Triple(p.branch, p.branchKo, p.branchElement)).forEachIndexed { k, (hanja, korean, element) ->
+                val x = left + i * (box + gap); val t = top + k * (box + 12f)
+                val (ink, fill) = LightPalette.element(element)
+                c.drawRoundRect(RectF(x, t, x + box, t + box), 28f, 28f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (p.unknown) 0xFFF3F3F5.toInt() else fill.toArgb() })
+                fun word(text: String, size: Float, dy: Float) = c.drawText(text, x + box / 2, t + dy, paint(size, SUB).apply { textAlign = Paint.Align.CENTER; if (!p.unknown) color = ink.toArgb() })
+                if (p.unknown) word("모름", 32f, 82f) else { word(hanja, 64f, 80f); word("$korean · ${elementPlain(element)}", 26f, 120f) }
+            }
+        }
+    }
+    put(foot, bottom + 20f)
+    return bitmap
+}
+
+fun writeImage(r: Report, person: Person, hide: Boolean, out: OutputStream) {
+    val bitmap = drawShareImage(r, person, hide)
+    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+    bitmap.recycle()
+}

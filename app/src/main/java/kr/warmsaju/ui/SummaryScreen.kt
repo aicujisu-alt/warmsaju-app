@@ -1,0 +1,179 @@
+package kr.warmsaju.ui
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kr.warmsaju.R
+import kr.warmsaju.ReportState
+import kr.warmsaju.data.PastQuestion
+import kr.warmsaju.data.Person
+import kr.warmsaju.data.Report
+
+@Composable
+fun SummaryScreen(
+    person: Person, state: ReportState, onBack: () -> Unit, onRead: (Int) -> Unit, onEdit: () -> Unit, onDelete: () -> Unit,
+    onAnswer: (String, Boolean?) -> Unit, onRetry: () -> Unit, reportForSharing: suspend (Boolean) -> Report,
+) {
+    var deleting by rememberSaveable { mutableStateOf(false) }
+    var sharing by rememberSaveable { mutableStateOf(false) }
+    val list = rememberLazyListState()
+    val r = (state as? ReportState.Ready)?.report
+    OneScreen(
+        title = "${person.name}님", onBack = onBack, listState = list,
+        actions = { OverflowMenu("정보 수정" to onEdit, "삭제" to { deleting = true }) },
+        header = r?.let {
+            {
+                Text("${person.name}님은", style = Type.item, color = palette.sub)
+                Text(r.alias, Modifier.padding(vertical = 4.dp).semantics { heading() }, style = Type.hero, color = palette.accent, textAlign = TextAlign.Center)
+                Text(r.line, style = Type.opening, color = palette.title, textAlign = TextAlign.Center)
+                if (r.lineVaries) VariesTag(Modifier.padding(top = 10.dp))
+            }
+        },
+        bottom = r?.let { { PillBar("공유", { sharing = true }, "처음부터 읽기") { onRead(0) } } },
+    ) {
+        if (r == null) {
+            item { if (state is ReportState.Failed) FailedCard(onRetry) else Loading() }
+            return@OneScreen
+        }
+        if (r.notice.isNotEmpty()) item { CardBox(color = palette.accentSoft) { Text(r.notice, style = Type.body, color = palette.title) } }
+        item {
+            CardBox {
+                Rich(r.parts[0].aha)
+                if (r.parts[0].ahaVaries) VariesTag(Modifier.padding(top = 10.dp))
+            }
+        }
+        item { Bridge("이 이야기는 아래 여덟 글자에서 나왔어요") }
+        item { ChartCard(r) }
+        item { Bridge("그래서 지금은 이런 때예요") }
+        item { NowCard(r) }
+        if (r.past.isNotEmpty()) {
+            item { Bridge("지나온 해에도 그랬는지 볼까요?") }
+            item { PastCard(r.past, person.answers, onAnswer, onEdit) }
+        }
+        item { Bridge("이제 하나씩 읽어 볼까요?") }
+        itemsIndexed(r.parts, key = { _, p -> p.title }) { i, p ->
+            CardBox(Modifier.clip(CardShape).clickable(role = Role.Button) { onRead(i) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(p.title, style = Type.label, color = palette.accent)
+                        Text(p.preview, style = Type.strong, color = palette.title, maxLines = 3)
+                        Text(p.sections.joinToString(" · ") { it.name.replace(" · ", "·") }, style = Type.small, color = palette.sub)
+                    }
+                    Icon(painterResource(R.drawable.ic_next), null, Modifier.padding(start = 12.dp).size(16.dp), tint = palette.sub)
+                }
+            }
+        }
+        item {
+            Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(r.closing, style = Type.opening, color = palette.title, textAlign = TextAlign.Center)
+                Text("${r.asOf} 기준 풀이", style = Type.small, color = palette.sub)
+            }
+        }
+    }
+    if (deleting) DeleteDialog(person, { deleting = false }) { deleting = false; onDelete() }
+    if (sharing && r != null) ShareSheet(person, reportForSharing) { sharing = false }
+}
+
+@Composable
+fun Loading() {
+    // 금방 끝나면 깜박이지 않게 잠깐 기다렸다 보인다.
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(250); visible = true }
+    if (visible) Column(Modifier.fillMaxWidth().padding(top = 120.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        CircularProgressIndicator(color = palette.accent)
+        Text("풀이를 만들고 있어요", style = Type.item, color = palette.sub)
+    }
+}
+
+@Composable
+private fun FailedCard(onRetry: () -> Unit) {
+    CardBox {
+        Text("풀이를 만들지 못했어요. 입력한 내용은 그대로 있어요.", style = Type.body, color = palette.title)
+        SoftButton("다시 시도", Modifier.padding(top = 16.dp), onRetry)
+    }
+}
+
+@Composable
+private fun NowCard(r: Report) {
+    CardBox {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            r.now.forEach { Text("· $it", style = Type.item, color = palette.body) }
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.accentSoft).padding(16.dp)) { Text(r.next, style = Type.strong, color = palette.accent) }
+            if (r.nowVaries) VariesTag()
+            if (r.now.any { it.contains("조심할") }) Text("'조심할 흐름'은 나쁜 일이 정해졌다는 뜻이 아니라, 한 번 더 살펴보라는 신호예요.", style = Type.small, color = palette.sub)
+            Divider()
+            Text("나에게 꼭 필요한 기운", style = Type.label, color = palette.sub)
+            Text(r.need, style = Type.item, color = palette.body)
+            if (r.needVaries) VariesTag()
+        }
+    }
+}
+
+/** 지나온 해 맞춰 보기. 근거는 답한 뒤에 보인다 — 먼저 보이면 답을 이끈다. */
+@Composable
+private fun PastCard(past: List<PastQuestion>, answers: Map<String, Boolean>, onAnswer: (String, Boolean?) -> Unit, onEdit: () -> Unit) {
+    var at by rememberSaveable { mutableIntStateOf(past.indexOfFirst { it.key !in answers }.coerceAtLeast(0)) }
+    val q = past[at.coerceIn(past.indices)]
+    val given = answers[q.key]
+    val all = past.mapNotNull { answers[it.key] }
+    CardBox(Modifier.animateContentSize(tween(300, easing = OneEasing))) {
+        Text("${at + 1} / ${past.size} · ${q.year}", style = Type.label, color = palette.accent)
+        Text(q.q, Modifier.padding(top = 6.dp, bottom = 16.dp), style = Type.opening, color = palette.title)
+        if (given == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SoftButton("맞아요", Modifier.weight(1f)) { onAnswer(q.key, true) }
+            SoftButton("아니에요", Modifier.weight(1f)) { onAnswer(q.key, false) }
+        } else {
+            Text(if (given) "맞아요. 그해를 이렇게 읽은 까닭이에요." else "그럴 수 있어요. 이 글자를 보고 여쭤본 거예요.", style = Type.strong, color = palette.body)
+            Text(q.why, Modifier.padding(top = 4.dp), style = Type.item, color = palette.sub)
+            if (q.varies) VariesTag(Modifier.padding(top = 8.dp))
+            SoftButton("답 바꾸기", Modifier.padding(top = 12.dp)) { onAnswer(q.key, null) }
+        }
+        if (all.size >= 2 && all.none { it }) {
+            Text("지나온 해와는 잘 맞지 않네요. 태어난 시각과 양력·음력을 확인해 보세요. 입력이 맞다면 이 풀이는 가볍게만 봐 주세요.", Modifier.padding(top = 16.dp), style = Type.item, color = palette.title)
+            SoftButton("입력 확인", Modifier.padding(top = 12.dp), onEdit)
+        } else if (all.size == past.size) Text("답해 주셔서 고마워요. 맞은 개수가 풀이의 정확도를 뜻하지는 않아요.", Modifier.padding(top = 16.dp), style = Type.small, color = palette.sub)
+        if (past.size > 1) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextAction("이전 질문", at > 0) { at-- }
+            TextAction(if (given == null) "잘 모르겠어요" else "다음 질문", at < past.lastIndex) { at++ }
+        }
+    }
+}
+
+@Composable
+private fun TextAction(text: String, enabled: Boolean, onClick: () -> Unit) {
+    Box(Modifier.clip(RoundedCornerShape(24.dp)).clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 14.dp)) {
+        Text(text, style = Type.label, color = if (enabled) palette.accent else palette.line)
+    }
+}

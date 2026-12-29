@@ -1,0 +1,181 @@
+package kr.warmsaju.share
+
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.pdf.PdfDocument
+import android.text.Layout
+import android.text.StaticLayout
+import androidx.compose.ui.graphics.toArgb
+import java.io.OutputStream
+import kr.warmsaju.data.Block
+import kr.warmsaju.data.Person
+import kr.warmsaju.data.Report
+import kr.warmsaju.data.Span
+import kr.warmsaju.data.elementPlain
+import kr.warmsaju.ui.LightPalette
+
+private const val PAGE_W = 595
+private const val PAGE_H = 842
+private const val MARGIN = 48f
+private const val BOTTOM = PAGE_H - 60f
+private const val WIDTH = PAGE_W - 96
+
+/** 전체 풀이를 A4로 그린다. 문단이 쪽 끝에 걸리면 줄 단위로 나눈다. */
+private class Sheet(private val footer: String) {
+    val doc = PdfDocument()
+    private var page: PdfDocument.Page? = null
+    private var number = 0
+    var y = MARGIN
+    val canvas get() = page!!.canvas
+
+    init { newPage() }
+
+    fun newPage() {
+        finishPage()
+        number++
+        page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, number).create())
+        y = MARGIN
+    }
+
+    private fun finishPage() {
+        val p = page ?: return
+        val foot = paint(8.5f, SUB)
+        p.canvas.drawText(footer, MARGIN, PAGE_H - 32f, foot)
+        foot.textAlign = Paint.Align.RIGHT
+        p.canvas.drawText("$number", PAGE_W - MARGIN, PAGE_H - 32f, foot)
+        doc.finishPage(p)
+        page = null
+    }
+
+    fun ensure(height: Float) { if (y + height > BOTTOM) newPage() }
+
+    fun text(content: CharSequence, size: Float = 10.5f, color: Long = INK, bold: Boolean = false, before: Float = 6f, keep: Float = 0f, align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL) {
+        if (content.isEmpty()) return
+        val l = layout(content, paint(size, color, bold), WIDTH, 1.6f, align)
+        y += before
+        // 제목이 쪽 끝에 혼자 남지 않게 뒤따를 줄의 자리까지 본다.
+        if (keep > 0) ensure(l.height + keep)
+        draw(l)
+    }
+
+    private fun draw(l: StaticLayout) {
+        var line = 0
+        while (line < l.lineCount) {
+            if (y + l.getLineBottom(line) - l.getLineTop(line) > BOTTOM) newPage()
+            val from = line
+            val top = l.getLineTop(from)
+            while (line < l.lineCount && y + l.getLineBottom(line) - top <= BOTTOM) line++
+            val bottom = l.getLineBottom(line - 1)
+            canvas.save()
+            canvas.translate(MARGIN, y - top)
+            canvas.clipRect(0f, top.toFloat(), WIDTH.toFloat(), bottom.toFloat())
+            l.draw(canvas)
+            canvas.restore()
+            y += bottom - top
+        }
+    }
+
+    fun save(out: OutputStream) { finishPage(); doc.writeTo(out); doc.close() }
+}
+
+private const val VARIES = " (시각에 따라 달라요)"
+private fun mark(varies: Boolean) = if (varies) VARIES else ""
+
+/** hide면 이름·생년월일·계산 근거를 뺀다. 그때 r은 이름 없이 다시 계산한 풀이여야 한다. */
+fun writePdf(r: Report, person: Person, hide: Boolean, out: OutputStream) {
+    val s = Sheet("따뜻한 사주 · ${r.asOf} 기준")
+    val center = Layout.Alignment.ALIGN_CENTER
+    s.text(if (hide) "사주 풀이" else "${person.name}님의 사주 풀이", 13f, SUB, before = 12f, align = center)
+    s.text(r.alias, 26f, ACCENT, true, 4f, align = center)
+    s.text(r.line, 13f, TITLE, true, 4f, align = center)
+    if (!hide) s.text("${person.birthText} · ${person.timeText}" + (person.place?.let { " · $it" } ?: ""), 9.5f, SUB, before = 6f, align = center)
+    pillars(s, r)
+    s.text("다섯 기운 · " + r.elements.joinToString("  ") { "${elementPlain(it.name)}(${it.name}) ${it.count}" }, before = 10f, align = center)
+    if (r.notice.isNotEmpty()) s.text(r.notice, bold = true, before = 12f)
+    heading(s, "지금은 이런 때예요")
+    r.now.forEach { s.text("· $it" + mark(r.nowVaries)) }
+    s.text(r.next + mark(r.nowVaries), color = ACCENT, bold = true)
+    s.text("꼭 필요한 기운: ${r.need}" + mark(r.needVaries))
+    r.checks.filter { !hide || it.options.isEmpty() }.forEach { c ->
+        subheading(s, "확인할 점 · ${c.title}")
+        s.text(c.text)
+        c.options.forEach { s.text("${it.label}: ${it.ganzhi}", before = 2f) }
+    }
+    r.parts.forEach { p ->
+        s.newPage()
+        s.text(p.title, 20f, ACCENT, true, 0f)
+        if (p.aha.isNotEmpty()) s.text(styled(p.aha + Span(mark(p.ahaVaries))), 12.5f, TITLE, before = 8f)
+        p.sections.forEach { sec ->
+            heading(s, sec.title, sec.name)
+            sec.blocks.forEach { block(s, it) }
+        }
+    }
+    if (!hide) {
+        heading(s, "계산 근거")
+        (r.terms + r.basis).forEach { s.text("${it.k}: ${it.v.replace("\n", ", ")}" + mark(it.varies), 9.5f, SUB, before = 3f) }
+    }
+    s.save(out)
+}
+
+private fun heading(s: Sheet, title: String, over: String = "") {
+    s.y += 16f
+    if (over.isNotEmpty()) s.text(over, 9.5f, SUB, true, 0f, keep = 90f)
+    s.text(title, 14.5f, TITLE, true, 0f, keep = 60f)
+}
+
+private fun subheading(s: Sheet, title: String) = s.text(title, 11f, TITLE, true, 12f, keep = 40f)
+
+private fun block(s: Sheet, b: Block) {
+    when (b) {
+        is Block.Paragraph -> {
+            if (b.h.isNotEmpty()) subheading(s, b.h)
+            if (b.s.isNotEmpty()) s.text(styled(b.s + Span(mark(b.varies))))
+        }
+        is Block.Cards -> {
+            if (b.title.isNotEmpty()) subheading(s, b.title)
+            b.items.forEach { s.text("${it.k}: ${it.v}" + mark(it.varies), before = 3f) }
+        }
+        is Block.Decades -> b.items.forEach { d ->
+            subheading(s, "${d.head.substringBefore(" · ")} · ${d.verdict}${if (d.now) " · 지금" else ""}" + mark(d.varies))
+            if (d.s.isNotEmpty()) s.text(styled(d.s), before = 3f)
+            s.text((listOf(d.ganzhi, d.basis) + d.head.split(" · ").drop(1)).joinToString(" · "), 9f, SUB, before = 2f)
+        }
+        is Block.Years -> {
+            subheading(s, b.title)
+            b.items.forEach { y ->
+                subheading(s, "${y.year} · ${y.verdict} · ${y.name} · ${y.topic}" + mark(y.varies))
+                s.text(y.todo, before = 3f)
+                if (y.`when`.isNotEmpty()) s.text("결정하기 좋은 때: ${y.`when`}", before = 2f)
+                if (y.watch.isNotEmpty()) s.text("살필 것: ${y.watch}", before = 2f)
+                s.text(y.basis, 9f, SUB, before = 2f)
+            }
+        }
+        is Block.Months -> {
+            subheading(s, b.title)
+            b.items.forEach { m -> s.text("${m.range} · ${m.verdict} (${m.ganzhi} · ${m.tenGod} · ${m.stage})" + mark(m.varies), before = 3f) }
+        }
+    }
+}
+
+private fun pillars(s: Sheet, r: Report) {
+    val box = 62f; val gap = 10f
+    val left = (PAGE_W - (box * 4 + gap * 3)) / 2
+    s.y += 16f
+    r.pillars.forEachIndexed { i, p ->
+        val x = left + i * (box + gap); val mid = x + box / 2
+        val label = paint(9f, if (p.key == "day") ACCENT else SUB, p.key == "day").apply { textAlign = Paint.Align.CENTER }
+        s.canvas.drawText(p.label + if (p.key == "day") "(나)" else "", mid, s.y + 9f, label)
+        listOf(Triple(p.stem, p.stemKo, p.stemElement), Triple(p.branch, p.branchKo, p.branchElement)).forEachIndexed { k, (hanja, korean, element) ->
+            val top = s.y + 16f + k * (box + 6f)
+            val (ink, fill) = LightPalette.element(element)
+            val back = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (p.unknown) 0xFFF3F3F5.toInt() else fill.toArgb() }
+            s.canvas.drawRoundRect(RectF(x, top, x + box, top + box), 10f, 10f, back)
+            if (p.unknown) s.canvas.drawText("모름", mid, top + box / 2 + 4f, paint(11f, SUB).apply { textAlign = Paint.Align.CENTER })
+            else {
+                s.canvas.drawText(hanja, mid, top + 34f, paint(26f, INK).apply { textAlign = Paint.Align.CENTER; color = ink.toArgb() })
+                s.canvas.drawText("$korean · ${elementPlain(element)}", mid, top + 52f, paint(9f, INK).apply { textAlign = Paint.Align.CENTER; color = ink.toArgb() })
+            }
+        }
+    }
+    s.y += 16f + box * 2 + 6f
+}

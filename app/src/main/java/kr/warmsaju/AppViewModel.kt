@@ -51,9 +51,11 @@ sealed interface Screen {
 }
 
 sealed interface ReportState {
-    data object Loading : ReportState
-    data object Failed : ReportState
-    data class Ready(val report: Report) : ReportState
+    val id: String
+
+    data class Loading(override val id: String) : ReportState
+    data class Failed(override val id: String) : ReportState
+    data class Ready(override val id: String, val report: Report) : ReportState
 }
 
 val KOREA: ZoneId = ZoneId.of("Asia/Seoul")
@@ -73,7 +75,7 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
     val stack = stackState.map { it.map(Screen::restore) }
     val currentStack get() = stackState.value.map(Screen::restore)
 
-    private val _report = MutableStateFlow<ReportState>(ReportState.Loading)
+    private val _report = MutableStateFlow<ReportState>(ReportState.Loading(""))
     val report: StateFlow<ReportState> = _report
     private var reportKey: Pair<Person, LocalDate>? = null
     private var reportJob: Job? = null
@@ -101,17 +103,20 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
         if (key == reportKey && !retry) return
         reportKey = key
         reportJob?.cancel()
-        _report.value = ReportState.Loading
+        _report.value = ReportState.Loading(id)
         reportJob = viewModelScope.launch {
             _report.value = try {
-                ReportState.Ready(engine.report(person, System.currentTimeMillis()))
+                ReportState.Ready(id, engine.report(person, System.currentTimeMillis()))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                ReportState.Failed
+                ReportState.Failed(id)
             }
         }
     }
+
+    /** 가리고 보낼 때는 이름 없이 처음부터 다시 계산한다. 본문 어디에도 이름이 남지 않는다. */
+    suspend fun reportForSharing(person: Person, hide: Boolean) = engine.report(person, System.currentTimeMillis(), hideName = hide)
 
     /** 저장하고 요약을 연다. 고친 사람이면 지나온 해에 답한 내용을 지키지 않는다(질문이 달라진다). */
     fun save(draft: Person) {
