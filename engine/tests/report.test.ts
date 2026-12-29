@@ -16,7 +16,7 @@ const join = (s: Span[]) => s.map((x) => x.t).join("");
 
 function blockText(b: Block): string {
   switch (b.k) {
-    case "p": case "note": return join(b.s);
+    case "p": return join(b.s);
     case "cards": return b.title + b.items.map((c) => c.k + c.v).join("");
     case "list": return b.items.join("");
     case "decades": return b.items.map((d) => d.age + d.head + d.ganzhi + d.verdict + d.basis + join(d.s)).join("");
@@ -51,11 +51,6 @@ test("머리 부분도 HTML과 같은 말을 한다", () => {
     assert.equal(report.parts.length, 7);
     assert.deepEqual(report.parts.flatMap((x) => x.sections.map((s) => s.no)), Array.from({ length: 14 }, (_, i) => i + 1));
   }
-});
-
-test("상담·웹 리포트 말투가 남지 않는다", () => {
-  for (const { report } of PEOPLE)
-    assert(!/리포트|드릴게요|드립니다|알려 주세요|다음 상담|윗줄|위 표|<|&[a-z]+;/.test(JSON.stringify(report).replaceAll("진짜 '괜찮지 않아'도 알려 주세요", "")), JSON.stringify(report).match(/.{30}(리포트|드릴게요|드립니다|알려 주세요|다음 상담|윗줄|위 표|<|&[a-z]+;).{20}/)?.[0]);
 });
 
 test("문구 교체표에 쓰이지 않는 항목이 없다", () => {

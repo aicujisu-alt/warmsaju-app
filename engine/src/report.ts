@@ -10,7 +10,6 @@ export type YearRow = { year: string; name: string; topic: string; todo: string;
 export type MonthRow = { month: string; range: string; ganzhi: string; tenGod: string; stage: string; verdict: string };
 export type Block =
   | { k: "p"; s: Span[] }
-  | { k: "note"; s: Span[] }
   | { k: "cards"; title: string; items: Card[] }
   | { k: "list"; items: string[] }
   | { k: "decades"; items: Decade[] }
@@ -164,7 +163,7 @@ export function toReport(r: SajuResult) {
         stem: p.stem, stemKo: p.stemKo, stemElement: p.element.stem, stemTenGod: key === "day" ? "나" : r.tenGods[key].stem,
         branch: p.branch, branchKo: p.branchKo, branchElement: p.element.branch, branchTenGod: r.tenGods[key].branch,
         hidden: [p.hiddenStems.여기, p.hiddenStems.중기, p.hiddenStems.정기].filter((h): h is string => !!h).join(" "),
-        stage: String((r.stages12 as Record<string, unknown>)[key] ?? ""),
+        stage: r.stages12.bong[key],
         empty: r.gongmang.branches.includes(p.branch),
         guess: key === "hour" && r.input.hourUnknown,
       };
