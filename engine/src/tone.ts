@@ -26,6 +26,7 @@ function stem(word: string): string {
     const c = head.at(-1)!;
     if (ㅂ_IRREGULAR.test(word)) return head.slice(0, -1) + String.fromCharCode(c.charCodeAt(0) - ㅂ) + "워";
     const vowel = Math.floor((code(c) % 588) / 28);
+    if (jong(c) === 20) return head + "어"; // 있어요, 태어났어요
     return head + (vowel === 0 || vowel === 2 || vowel === 8 ? "아" : "어"); // ㅏ ㅑ ㅗ
   }
   if (last === "입" && !I_VERB.test(word)) return head + (head && jong(head.at(-1)!) ? "이에" : "예");
@@ -41,7 +42,9 @@ export function tone(text: string, before = ""): string {
     .replace(/((?:[가-힣]+ )?[가-힣)]*)니다(?![가-힣])/g, (_, w: string) => {
       if (w.endsWith(")입") || w === "입") return `${w.slice(0, -1)}이에요`;
       return stem(w) + "요";
-    });
+    })
+    // '…쌓이기 쉬운 흐름.'처럼 이름씨로 끊은 문장
+    .replace(/(무렵|시절|구간|흐름|유년기)\.(?=\s|$)/g, (_, w: string) => w + (w === "유년기" ? "예요." : "이에요."));
   return out.slice(before.length);
 }
 
