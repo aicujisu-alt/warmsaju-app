@@ -9,8 +9,8 @@ import { join, lines, replace, sentences, tidy } from "./spans.ts";
 export type Edit = { why: string; from: string; to: string };
 export const isMinor = (r: SajuResult) => r.currentAge < 19;
 
-const ELEMENT_NAME: Record<string, string> = { 목: "나무(목)", 화: "불(화)", 토: "흙(토)", 금: "쇠(금)", 수: "물(수)" };
-const STEM_ELEMENT: Record<string, string> = { 甲: "목", 乙: "목", 丙: "화", 丁: "화", 戊: "토", 己: "토", 庚: "금", 辛: "금", 壬: "수", 癸: "수" };
+export const ELEMENT_NAME: Record<string, string> = { 목: "나무(목)", 화: "불(화)", 토: "흙(토)", 금: "쇠(금)", 수: "물(수)" };
+export const STEM_ELEMENT: Record<string, string> = { 甲: "목", 乙: "목", 丙: "화", 丁: "화", 戊: "토", 己: "토", 庚: "금", 辛: "금", 壬: "수", 癸: "수" };
 
 const ADULT = /결혼|배우자|아내|남편|자녀와|자녀를|자녀 자리|보험|연금|투자|계약|동업|보증|이직|재물|수입|창업|부업|큰돈|생활비|돈을 감당|다룰 돈|남의 돈|돈이 (돼|되)|돈이 화두|돈거래/;
 const LOVE = /사랑|연애|연인|결혼|배우자|인연|자녀|이직|상대방|상대에게/;
@@ -47,7 +47,7 @@ export function adapt(parts: Part[], r: SajuResult): { parts: Part[]; edits: Edi
     const all = join(s);
     // 두 시기의 이름을 '등 여러 결이 갈마드는'으로 잇던 비문
     const joint = /^( — )?(.*?는), (.*?는) 등 여러 결이 갈마드는 (일|시간|날)[^.]*\./;
-    const tail: Record<string, string> = { 일: "번갈아 찾아오던 무렵이에요.", 시간: "번갈아 온 구간이에요.", 날: "번갈아 이어진 시절이에요." };
+    const tail: Record<string, string> = { 일: "번갈아 찾아오고 다른 일도 섞이던 무렵이에요.", 시간: "번갈아 오고 다른 일도 섞이던 구간이에요.", 날: "번갈아 이어지고 다른 일도 섞이던 시절이에요." };
     let out = replace(s, joint, (_, dash = "", a, b, n) => `${dash}${a} ${n}과 ${b} ${n}이 ${tail[n]}`);
     const primary = STEM_ELEMENT[r.advanced.yongsin[0]];
     if (all.includes("가장 필요한 기운이") && primary) {
