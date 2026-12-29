@@ -7,6 +7,7 @@ import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.NumberPicker
 import android.widget.TimePicker
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -154,6 +155,13 @@ fun InputScreen(original: Person?, engine: SajuEngine, places: List<Place>, onCa
     val nameFocus = remember { FocusRequester() }
     val birthFocus = remember { FocusRequester() }
 
+    // 적은 내용이 있으면 나가기 전에 한 번 묻는다. 키보드가 닫힌 줄 모르고 '뒤로'를 누르기 쉽다.
+    var leaving by rememberSaveable { mutableStateOf(false) }
+    val before = rememberSaveable { "$name|$gender|$digits|$hour|$minute|$timeUnknown|$place|$placeUnknown|$marital|$children|$work" }
+    val edited = before != "$name|$gender|$digits|$hour|$minute|$timeUnknown|$place|$placeUnknown|$marital|$children|$work"
+    val leave = { if (edited) leaving = true else onCancel() }
+    BackHandler(edited) { leaving = true }
+
     fun submit() {
         tried = true
         val first = errors.indexOfFirst { it != null }
@@ -180,8 +188,8 @@ fun InputScreen(original: Person?, engine: SajuEngine, places: List<Place>, onCa
 
     OneScreen(
         title = if (original == null) "누구의 사주를 볼까요?" else "${original.name}님 정보 수정",
-        onBack = onCancel, listState = list,
-        bottom = { PillBar("취소", onCancel, "사주 보기", ::submit) },
+        onBack = leave, listState = list,
+        bottom = { PillBar("취소", leave, "사주 보기", ::submit) },
     ) {
         item {
             Field("성명", nameError.takeIf { tried }) {
@@ -233,6 +241,7 @@ fun InputScreen(original: Person?, engine: SajuEngine, places: List<Place>, onCa
         }
     }
 
+    if (leaving) ConfirmDialog("저장하지 않고 나갈까요?", "지금 적은 내용은 사라져요.", "나가기", { leaving = false }) { leaving = false; onCancel() }
     if (pickingTime) TimeSheet(hour, minute, { pickingTime = false }) { h, m -> hour = h; minute = m; timeUnknown = false; pickingTime = false }
     if (pickingPlace) PlaceSheet(places, { pickingPlace = false }) { p ->
         place = p?.full; longitude = p?.longitude; placeUnknown = p == null; pickingPlace = false
