@@ -1,0 +1,99 @@
+package kr.warmsaju.data
+
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonClassDiscriminator
+
+// 엔진 어댑터(engine/src/view.ts)가 만드는 화면용 데이터. 두 쪽의 이름과 꼴이 같아야 한다.
+
+@Serializable
+data class Span(val t: String, val b: Boolean = false)
+
+fun List<Span>.plain() = joinToString("") { it.t }
+
+@Serializable
+data class Pair2(val k: String, val v: String, val varies: Boolean = false)
+
+@Serializable
+data class Decade(
+    val head: String, val ganzhi: String, val now: Boolean, val verdict: String, val basis: String,
+    val s: List<Span>, val varies: Boolean = false,
+)
+
+@Serializable
+data class YearRow(
+    val year: String, val name: String, val topic: String, val todo: String, val `when`: String,
+    val watch: String, val basis: String, val verdict: String, val varies: Boolean = false,
+)
+
+@Serializable
+data class MonthRow(
+    val range: String, val ganzhi: String, val tenGod: String, val stage: String, val verdict: String,
+    val now: Boolean, val varies: Boolean = false,
+)
+
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+@JsonClassDiscriminator("k")
+sealed interface Block {
+    @Serializable @SerialName("p")
+    data class Paragraph(val h: String, val s: List<Span>, val varies: Boolean = false) : Block
+
+    @Serializable @SerialName("cards")
+    data class Cards(val title: String, val items: List<Pair2>) : Block
+
+    @Serializable @SerialName("decades")
+    data class Decades(val items: List<Decade>) : Block
+
+    @Serializable @SerialName("years")
+    data class Years(val title: String, val items: List<YearRow>) : Block
+
+    @Serializable @SerialName("months")
+    data class Months(val title: String, val items: List<MonthRow>) : Block
+}
+
+@Serializable
+data class Section(val name: String, val title: String, val blocks: List<Block>)
+
+@Serializable
+data class Part(
+    val title: String, val preview: String, val aha: List<Span>, val ahaVaries: Boolean, val sections: List<Section>,
+)
+
+@Serializable
+data class Pillar(
+    val key: String, val label: String,
+    val stem: String, val stemKo: String, val stemElement: String, val stemTenGod: String,
+    val branch: String, val branchKo: String, val branchElement: String, val branchTenGod: String,
+    val hidden: String, val stage: String, val empty: Boolean, val unknown: Boolean,
+)
+
+@Serializable
+data class ElementCount(val name: String, val count: Int)
+
+@Serializable
+data class CheckOption(val label: String, val ganzhi: String)
+
+@Serializable
+data class Check(val title: String, val text: String, val options: List<CheckOption>)
+
+@Serializable
+data class PastQuestion(val year: String, val q: String, val why: String, val varies: Boolean = false) {
+    // 해가 바뀌면 질문 목록이 달라지므로 답은 차례가 아니라 '연도+질문'으로 찾는다.
+    val key get() = "$year $q"
+}
+
+@Serializable
+data class Report(
+    val alias: String, val line: String, val lineVaries: Boolean,
+    val age: Int, val minor: Boolean, val notice: String, val asOf: String,
+    val pillars: List<Pillar>, val meNote: List<Span>, val elements: List<ElementCount>, val terms: List<Pair2>,
+    val me: String, val need: String, val needVaries: Boolean,
+    val now: List<String>, val next: String, val nowVaries: Boolean,
+    val checks: List<Check>, val basis: List<Pair2>, val past: List<PastQuestion>,
+    val parts: List<Part>, val closing: String, val wit: String,
+)
+
+private val elementNames = mapOf("목" to "나무", "화" to "불", "토" to "흙", "금" to "쇠", "수" to "물")
+fun elementPlain(name: String) = elementNames.getValue(name)

@@ -96,6 +96,7 @@ function viewBlocks(b: Block): ViewBlock[] {
 }
 
 const PREVIEW: Record<string, (p: ViewPart) => string> = {
+  "나라는 사람": (p) => p.sections[0].title, // 여는 문장은 요약 맨 위에 이미 나온다.
   "몸과 마음": () => "지금 나이대에 먼저 챙길 것",
   "운을 여는 습관": (p) => p.sections.flatMap((s) => s.blocks).flatMap((b) => (b.k === "cards" ? b.items : [])).filter((c) => /색|방위|시간/.test(c.k)).map((c) => (c.k === "방위" && c.v.length === 1 ? `${c.v}쪽` : c.v)).join(", "),
   "때": () => "10년 단위 흐름과 앞으로 12개월",
@@ -105,7 +106,7 @@ const PREVIEW: Record<string, (p: ViewPart) => string> = {
   },
 };
 const preview = (p: ViewPart): string =>
-  p.aha.length ? join(sentences(p.aha)[0]) : PREVIEW[p.title]?.(p) ?? p.sections[0].title;
+  p.aha.length && p.title !== "나라는 사람" ? join(sentences(p.aha)[0]) : PREVIEW[p.title]?.(p) ?? p.sections[0].title;
 
 const viewParts = (parts: Part[]): ViewPart[] => parts.map((p) => {
   const part: ViewPart = { title: p.title, preview: "", aha: p.aha, ahaVaries: false, sections: p.sections.map(({ name, title, blocks }) => ({ name, title, blocks: blocks.flatMap(viewBlocks) })) };

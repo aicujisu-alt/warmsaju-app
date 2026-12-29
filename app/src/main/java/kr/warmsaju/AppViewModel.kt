@@ -1,0 +1,155 @@
+package kr.warmsaju
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kr.warmsaju.data.Person
+import kr.warmsaju.data.Report
+
+sealed interface Screen {
+    data object Home : Screen
+    data object About : Screen
+    data class Input(val id: String?) : Screen
+    data class Summary(val id: String) : Screen
+    data class Reading(val id: String, val part: Int) : Screen
+
+    // 앱이 정리됐다가 돌아와도 보던 곳을 잇도록 글자열로 저장한다.
+    fun save() = when (this) {
+        Home -> "home"
+        About -> "about"
+        is Input -> "input/${id.orEmpty()}"
+        is Summary -> "summary/$id"
+        is Reading -> "reading/$id/$part"
+    }
+
+    companion object {
+        fun restore(s: String): Screen {
+            val p = s.split("/")
+            return when (p[0]) {
+                "about" -> About
+                "input" -> Input(p[1].ifEmpty { null })
+                "summary" -> Summary(p[1])
+                "reading" -> Reading(p[1], p[2].toInt())
+                else -> Home
+            }
+        }
+    }
+}
+
+sealed interface ReportState {
+    data object Loading : ReportState
+    data object Failed : ReportState
+    data class Ready(val report: Report) : ReportState
+}
+
+val KOREA: ZoneId = ZoneId.of("Asia/Seoul")
+
+class AppViewModel(application: Application, private val saved: SavedStateHandle) : AndroidViewModel(application) {
+    private val app get() = getApplication<App>()
+    val engine get() = app.engine
+    val places get() = app.places
+
+    /** null이면 아직 읽는 중이다. */
+    private val _people = MutableStateFlow<List<Person>?>(null)
+    val people: StateFlow<List<Person>?> = _people
+    private val _storeBroken = MutableStateFlow(false)
+    val storeBroken: StateFlow<Boolean> = _storeBroken
+
+    private val stackState = saved.getStateFlow("stack", arrayListOf("home"))
+    val stack = stackState.map { it.map(Screen::restore) }
+    val currentStack get() = stackState.value.map(Screen::restore)
+
+    private val _report = MutableStateFlow<ReportState>(ReportState.Loading)
+    val report: StateFlow<ReportState> = _report
+    private var reportKey: Pair<Person, LocalDate>? = null
+    private var reportJob: Job? = null
+    private val writing = Mutex()
+
+    init {
+        viewModelScope.launch {
+            val loaded = withContext(Dispatchers.IO) { app.store.load() }
+            _storeBroken.value = loaded.broken
+            _people.value = loaded.people
+            refreshCards()
+        }
+    }
+
+    fun open(screen: Screen) { saved["stack"] = ArrayList(stackState.value + screen.save()) }
+    fun replace(screen: Screen) { saved["stack"] = ArrayList(stackState.value.dropLast(1) + screen.save()) }
+    fun back() { if (stackState.value.size > 1) saved["stack"] = ArrayList(stackState.value.dropLast(1)) }
+
+    fun person(id: String?) = _people.value?.find { it.id == id }
+
+    /** 같은 사람을 같은 날 다시 열면 만들어 둔 풀이를 쓴다. 날짜가 바뀌면 새로 만든다. */
+    fun load(id: String, retry: Boolean = false) {
+        val person = person(id) ?: return
+        val key = person.copy(answers = emptyMap(), alias = "", line = "", engine = "") to LocalDate.now(KOREA)
+        if (key == reportKey && !retry) return
+        reportKey = key
+        reportJob?.cancel()
+        _report.value = ReportState.Loading
+        reportJob = viewModelScope.launch {
+            _report.value = try {
+                ReportState.Ready(engine.report(person, System.currentTimeMillis()))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                ReportState.Failed
+            }
+        }
+    }
+
+    /** 저장하고 요약을 연다. 고친 사람이면 지나온 해에 답한 내용을 지키지 않는다(질문이 달라진다). */
+    fun save(draft: Person) {
+        val isNew = draft.id.isEmpty()
+        val person = if (isNew) draft.copy(id = UUID.randomUUID().toString()) else draft
+        update { list -> if (isNew) list + person else list.map { if (it.id == person.id) person else it } }
+        refreshCards()
+        val rest = stackState.value.dropLast(1).filterNot { it == Screen.Summary(person.id).save() }
+        saved["stack"] = ArrayList(rest + Screen.Summary(person.id).save())
+    }
+
+    fun delete(id: String) {
+        saved["stack"] = arrayListOf("home")
+        update { list -> list.filterNot { it.id == id } }
+    }
+
+    fun answer(id: String, key: String, yes: Boolean?) = update { list ->
+        list.map { if (it.id != id) it else it.copy(answers = if (yes == null) it.answers - key else it.answers + (key to yes)) }
+    }
+
+    private fun update(change: (List<Person>) -> List<Person>) {
+        // 목록을 읽기 전에는 화면이 뜨지 않는다. 그래도 빈 목록으로 파일을 덮는 일은 막는다.
+        _people.value = change(_people.value ?: return)
+        // 마지막 상태만 디스크에 남으면 된다. 자물쇠 안에서 그때의 최신 값을 쓴다.
+        viewModelScope.launch(Dispatchers.IO) { writing.withLock { app.store.save(_people.value.orEmpty()) } }
+    }
+
+    /** 홈 카드에 쓰는 별명과 대표 문장. 엔진이 바뀐 사람만 다시 계산한다. */
+    private fun refreshCards() = viewModelScope.launch {
+        for (p in _people.value.orEmpty().filter { it.engine != engine.version }) {
+            val r = try {
+                engine.report(p, System.currentTimeMillis())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                continue // 열어 보면 그 화면에서 오류를 알린다.
+            }
+            update { list -> list.map { if (it.id == p.id) it.copy(alias = r.alias, line = r.line, engine = engine.version) else it } }
+        }
+    }
+}
