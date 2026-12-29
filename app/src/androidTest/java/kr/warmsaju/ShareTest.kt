@@ -8,6 +8,13 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.text.Normalizer
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kr.warmsaju.data.Block
 import kr.warmsaju.data.Person
 import kr.warmsaju.data.Report
@@ -51,6 +58,19 @@ class ShareTest {
     // 辰·辛 같은 글자는 모양이 같은 부수 기호로 뽑히기도 해서, 한 꼴로 맞춘 뒤 글자와 숫자만 견준다.
     private fun squash(s: String) = Normalizer.normalize(s, Normalizer.Form.NFKC).replace('\u2E92', '巳').filter { it.isLetterOrDigit() }
 
+    /**
+     * 풀이 데이터에 든 모든 글. 새 항목이 생겨도 PDF에서 빠지면 검사가 실패하게, 항목 이름을 적지 않고 통째로 훑는다.
+     * 뺀 것: 화면에도 나오지 않는 값(key, me, 블록 종류, 모르는 태어난 시)과 앱에서 누를 곳을 알리는 문장.
+     */
+    private fun JsonElement.strings(): List<String> = when (this) {
+        is JsonArray -> if (isNotEmpty() && all { it is JsonObject && "t" in it }) listOf(joinToString("") { it.jsonObject.getValue("t").jsonPrimitive.content }) else flatMap { it.strings() }
+        is JsonObject -> if (this["unknown"] == JsonPrimitive(true)) emptyList()
+            else filter { (k, v) -> k != "key" && k != "me" && !(k == "k" && v.jsonPrimitive.content in setOf("p", "cards", "decades", "years", "months")) }.values.flatMap { it.strings() }
+        is JsonPrimitive -> if (isString) content.replace(Regex(" [^.]*'정보 수정'[^.]*\\."), "").split(" · ") else emptyList()
+    }
+
+    private fun missing(r: Report, text: String) = Json.encodeToJsonElement(Report.serializer(), r).strings().filter { squash(it) !in text }
+
     private fun pdfText(p: Person, hide: Boolean): Pair<Report, String> = runBlocking {
         val r = engine.report(p, NOW, hideName = hide)
         val file = File(context.cacheDir, "test.pdf")
@@ -58,7 +78,7 @@ class ShareTest {
         val text = PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { pdf ->
             (0 until pdf.pageCount).joinToString("") { i ->
                 // 쪽 아래의 앱 이름과 쪽 번호는 문단 사이에 끼어드니 뺀다.
-                pdf.openPage(i).use { page -> page.textContents.joinToString("") { it.text }.let(::squash).replace(squash((if (hide) "" else "${p.name}님 · ") + "따뜻한 사주 · ${r.asOf} 기준") + (i + 1), "") }
+                pdf.openPage(i).use { page -> page.textContents.joinToString("") { it.text }.let(::squash).replace(squash((if (hide) "" else "${p.name}님 · ") + "따뜻한 사주 · ${r.asOf} 기준") + (i + 1) + pdf.pageCount, "") }
             }
         }
         file.delete()
@@ -68,7 +88,7 @@ class ShareTest {
     @Test fun PDF에_풀이가_빠짐없이_들어간다() {
         for (p in samples) {
             val (r, text) = pdfText(p, false)
-            assertEquals(p.name, emptyList<String>(), r.texts().filter { squash(it) !in text })
+            assertEquals(p.name, emptyList<String>(), missing(r, text))
             assertTrue(squash(p.name) in text && squash(p.birthText) in text)
         }
     }
@@ -76,7 +96,8 @@ class ShareTest {
     @Test fun 가린_PDF에는_이름과_생년월일이_없다() {
         for (p in samples) {
             val (r, text) = pdfText(p, true)
-            assertEquals(p.name, emptyList<String>(), r.texts().filter { squash(it) !in text })
+            // 태어난 시각을 짐작하게 하는 '확인할 점'과 계산 근거는 가린다. 기준일은 위에서 지운 꼬리말에 있다.
+            assertEquals(p.name, emptyList<String>(), missing(r.copy(asOf = "", basis = emptyList(), checks = r.checks.filter { it.options.isEmpty() }), text))
             for (secret in listOf(p.name, p.birthText, "${p.year}년${p.month}월", "계산 근거", p.place ?: "계산 근거")) assertFalse("${p.name}: $secret", squash(secret) in text)
         }
     }

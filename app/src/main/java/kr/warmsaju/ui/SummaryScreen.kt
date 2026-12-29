@@ -161,7 +161,7 @@ private fun NowCard(r: Report) {
     CardBox {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             r.now.forEach { Text("· $it", style = Type.item, color = palette.body) }
-            if (r.now.any { it.contains("조심할") || it.contains("살필") }) Text("나쁜 일이 정해졌다는 뜻이 아니라, 한 번 더 살펴보라는 신호예요.", Modifier.offset(y = (-6).dp), style = Type.small, color = palette.sub)
+            if (r.nowNote.isNotEmpty()) Text(r.nowNote, Modifier.offset(y = (-6).dp), style = Type.small, color = palette.sub)
             Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.accentSoft).padding(16.dp)) { Text(r.next.replace("월 ", "월\u00A0"), style = Type.strong, color = palette.accent) }
             if (r.nowVaries) VariesTag()
             Divider()

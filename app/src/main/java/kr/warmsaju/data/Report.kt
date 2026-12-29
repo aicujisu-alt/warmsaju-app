@@ -96,6 +96,8 @@ data class Report(
 ) {
     val bestTime get() = if (minor) "새로 시작하기 좋은 때" else "결정하기 좋은 때"
 
+    val nowNote get() = if (now.any { it.contains("조심할") || it.contains("살필") }) "나쁜 일이 정해졌다는 뜻이 아니라, 한 번 더 살펴보라는 신호예요." else ""
+
     // 마지막 '풀이 근거'는 부록이라 차례에서 세지 않는다.
     val chapters get() = parts.size - 1
     fun partNumber(i: Int) = if (i < chapters) "${i + 1}/$chapters" else "부록"
