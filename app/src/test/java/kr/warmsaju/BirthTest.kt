@@ -27,6 +27,11 @@ class BirthTest {
         }
     }
 
+    @Test fun `여섯 자리로 적으면 태어난 해를 네 자리로 적으라고 알린다`() {
+        assertTrue(solar("580312").error!!.contains("네 자리"))
+        assertTrue(solar("5803").error!!.contains("여덟 자리"))
+    }
+
     @Test fun `음력은 그달의 날수까지만 받고 윤달이 있을 때만 묻는다`() {
         assertNull(lunar("19870630").error); assertTrue(lunar("19870630").leapPossible)
         assertNotNull(lunar("19870630", leap = true).error); assertTrue(lunar("19870630", leap = true).leapPossible)

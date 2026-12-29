@@ -17,18 +17,26 @@ import android.text.style.StyleSpan
 import androidx.core.content.FileProvider
 import java.io.File
 import java.util.Locale
+import java.util.UUID
 import kr.warmsaju.data.Span
+import kr.warmsaju.ui.firstLetters
 
 private fun shareDir(context: Context) = File(context.cacheDir, "share")
 
 /** 보낸 파일은 받는 앱이 다 읽을 때까지 두었다가, 하루가 지나면 앱을 켤 때 지운다. */
 fun cleanShared(context: Context, all: Boolean = false) {
     val yesterday = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
-    shareDir(context).listFiles()?.filter { all || it.lastModified() < yesterday }?.forEach { it.delete() }
+    shareDir(context).listFiles()?.filter { all || it.lastModified() < yesterday }?.forEach { it.deleteRecursively() }
 }
 
-fun newSharedFile(context: Context, name: String): File =
-    File(shareDir(context).apply { mkdirs() }, name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_"))
+/** 이름이 같은 파일이 서로 덮지 않게 매번 새 폴더에 만든다. 파일 이름은 255바이트를 넘지 못해 넉넉히 줄인다. */
+fun newSharedFile(context: Context, name: String, extension: String): File {
+    val safe = name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
+    val short = (60 downTo 1).firstNotNullOf { n -> firstLetters(safe, n).takeIf { it.toByteArray().size <= 200 } }
+    return File(File(shareDir(context), UUID.randomUUID().toString()).apply { mkdirs() }, short + extension)
+}
+
+fun copyToShare(context: Context, file: File): File = file.copyTo(newSharedFile(context, "따뜻한 사주 목록", ".json"))
 
 fun sendFile(context: Context, file: File, mime: String) {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.share", file)

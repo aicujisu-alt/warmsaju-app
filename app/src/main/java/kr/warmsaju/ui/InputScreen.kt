@@ -55,16 +55,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
@@ -72,6 +75,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.children
@@ -95,6 +99,7 @@ import kr.warmsaju.data.search
 data class BirthCheck(val solar: LocalDate? = null, val leapPossible: Boolean = false, val error: String? = null)
 
 fun checkBirth(digits: String, lunar: Boolean, leap: Boolean, lunarYear: LunarYear?, today: LocalDate): BirthCheck {
+    if (digits.length == 6) return BirthCheck(error = "태어난 해를 네 자리로 적어 주세요. 예: 1958년 3월 12일은 19580312")
     if (digits.length < 8) return BirthCheck(error = "태어난 날을 여덟 자리로 적어 주세요. 예: 19900505")
     val y = digits.take(4).toInt(); val m = digits.substring(4, 6).toInt(); val d = digits.drop(6).toInt()
     if (y !in 1900..today.year) return BirthCheck(error = "1900년부터 ${today.year}년 사이로 적어 주세요.")
@@ -131,6 +136,8 @@ fun InputScreen(id: String, original: Person?, engine: SajuEngine, places: List<
     var children by rememberSaveable { mutableStateOf(original?.children) }
     var work by rememberSaveable { mutableStateOf(original?.work) }
     var tried by rememberSaveable { mutableStateOf(false) }
+    var birthLeft by rememberSaveable { mutableStateOf(false) } // 생년월일 칸을 한 번 떠났다.
+    var range by rememberSaveable { mutableStateOf("") } // 두 시간 단위로 골랐으면 그 이름
     var pickingTime by rememberSaveable { mutableStateOf(false) }
     var pickingPlace by rememberSaveable { mutableStateOf(false) }
 
@@ -164,12 +171,15 @@ fun InputScreen(id: String, original: Person?, engine: SajuEngine, places: List<
     val timeError = if (hour == null && !timeUnknown) "시각을 고르거나 '시각을 몰라요'를 눌러 주세요." else null
     val placeError = if (longitude == null && !placeUnknown) "태어난 곳을 골라 주세요." else null
     val errors = listOf(nameError, genderError, birthError, timeError, placeError)
+    val birthShown = birthError.takeIf { tried || digits.length == 8 || birthLeft && digits.isNotEmpty() }
+    val first = errors.indexOfFirst { it != null } // 화면을 읽어 주는 동안에는 첫 오류만 소리로 알린다.
 
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val nameFocus = remember { FocusRequester() }
     val birthFocus = remember { FocusRequester() }
+    var wasInBirth by remember { mutableStateOf(false) }
 
     // 적은 내용이 있으면 나가기 전에 한 번 묻는다. 키보드가 닫힌 줄 모르고 '뒤로'를 누르기 쉽다.
     var leaving by rememberSaveable { mutableStateOf(false) }
@@ -181,7 +191,6 @@ fun InputScreen(id: String, original: Person?, engine: SajuEngine, places: List<
 
     fun submit() {
         tried = true
-        val first = errors.indexOfFirst { it != null }
         if (first >= 0) {
             scope.launch {
                 list.animateScrollToItem(first)
@@ -206,22 +215,23 @@ fun InputScreen(id: String, original: Person?, engine: SajuEngine, places: List<
     OneScreen(
         title = if (original == null) "누구의 사주를 볼까요?" else "${original.name}님 정보 수정",
         onBack = leave, listState = list,
-        bottom = { PillBar("취소", leave, if (original == null) "사주 보기" else "저장", ::submit) },
+        bottom = { PillBar("취소", leave, if (original == null) "사주 보기" else "저장", onRight = ::submit) },
     ) {
         item {
-            Field("성명", nameError.takeIf { tried }) {
-                TextInput(name, { name = firstLetters(it, 20) }, "이름", Modifier.focusRequester(nameFocus),
-                    KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Done), label = "성명")
+            Field("성명", nameError.takeIf { tried }, first == 0) {
+                TextInput(name, { name = firstLetters(it, 20) }, "예: 홍길동", Modifier.focusRequester(nameFocus),
+                    KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Done), label = "성명", wrong = tried && nameError != null)
             }
         }
-        item { Field("성별", genderError.takeIf { tried }) { Choice(listOf("여" to "여성", "남" to "남성"), gender) { gender = it } } }
+        item { Field("성별", genderError.takeIf { tried }, first == 1) { Choice(listOf("여" to "여성", "남" to "남성"), gender) { gender = it } } }
         item {
-            Field("생년월일", birthError.takeIf { tried || digits.length == 8 }) {
+            Field("생년월일", birthShown, first == 2) {
                 Choice(listOf("양력" to "양력", "음력" to "음력"), if (lunar) "음력" else "양력") { lunar = it == "음력" }
                 TextInput(
-                    digits, { new -> digits = new.filter(Char::isDigit).take(8); if (digits.length == 8) focus.clearFocus() }, "예: 1990. 05. 05", Modifier.padding(top = 8.dp).focusRequester(birthFocus),
-                    KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done), transform = ::dateMask, label = "생년월일 여덟 자리",
+                    digits, { new -> digits = new.filter(Char::isDigit).take(8); if (digits.length == 8) focus.clearFocus() }, "예: 1990. 05. 05", Modifier.padding(top = 8.dp).focusRequester(birthFocus).onFocusChanged { if (it.isFocused) wasInBirth = true else if (wasInBirth) birthLeft = true },
+                    KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done), transform = ::dateMask, label = "생년월일 여덟 자리", wrong = birthShown != null,
                 )
+                if (digits.length < 8 && birthShown == null) Text("태어난 해 네 자리부터, 숫자 여덟 자리", Modifier.padding(top = 8.dp), style = Type.small, color = palette.sub)
                 if (lunar && check.leapPossible) {
                     Text("${year}년에는 ${digits.substring(4, 6).toInt()}월이 두 번 있어요. 어느 쪽인가요?", Modifier.padding(top = 12.dp, bottom = 8.dp), style = Type.small, color = palette.sub)
                     Choice(listOf("평" to "평달", "윤" to "윤달"), if (leap) "윤" else "평") { leap = it == "윤" }
@@ -233,14 +243,14 @@ fun InputScreen(id: String, original: Person?, engine: SajuEngine, places: List<
             }
         }
         item {
-            Field("태어난 시각", timeError.takeIf { tried }) {
-                PickerRow(if (timeUnknown) "모름" else hour?.let { clockText(it, minute ?: 0) }, "태어난 시각 고르기", !timeUnknown) { focus.clearFocus(); pickingTime = true }
+            Field("태어난 시각", timeError.takeIf { tried }, first == 3) {
+                PickerRow(if (timeUnknown) "모름" else hour?.let { clockText(it, minute ?: 0).let { t -> if (range.isEmpty()) t else "$range ($t)" } }, "태어난 시각 고르기", !timeUnknown) { focus.clearFocus(); pickingTime = true }
                 CheckRow("시각을 몰라요", timeUnknown) { timeUnknown = it }
-                if (timeUnknown) Text("몰라도 괜찮아요. 시주는 비워 두고, 시각에 따라 달라지는 글에는 표시를 붙여 드릴게요.", style = Type.small, color = palette.sub)
+                if (timeUnknown) Text("몰라도 괜찮아요. 태어난 시 두 글자는 비워 두고, 시각에 따라 달라지는 글에는 표시를 붙여 드릴게요.", style = Type.small, color = palette.sub)
             }
         }
         item {
-            Field("태어난 곳", placeError.takeIf { tried }) {
+            Field("태어난 곳", placeError.takeIf { tried }, first == 4) {
                 PickerRow(if (placeUnknown) "모름 · 목록에 없음" else place, "태어난 곳 고르기", true) { focus.clearFocus(); pickingPlace = true }
                 Text(
                     if (placeUnknown) "서울을 기준으로 계산할게요. 우리나라 밖에서 태어났다면 결과가 맞지 않을 수 있어요." else "같은 시각이라도 지역마다 해의 위치가 조금 달라서 여쭤봐요.",
@@ -249,7 +259,7 @@ fun InputScreen(id: String, original: Person?, engine: SajuEngine, places: List<
             }
         }
         if (age == null || age >= 19) item {
-            Field("지금 상황 (선택)", null) {
+            Field("지금 상황 (선택)", null, false) {
                 Text(if (age != null && age >= 65) "안 적어도 풀이는 나와요. 하는 일을 적으면 일 이야기가 상황에 맞게 바뀌어요." else "안 적어도 풀이는 나와요. 적으면 상황에 안 맞는 문장이 줄어요.", style = Type.small, color = palette.sub)
                 Chips("결혼", listOf("미혼", "기혼", "이혼·사별"), marital) { marital = it }
                 Chips("자녀", listOf("있음", "없음"), children) { children = it }
@@ -259,18 +269,18 @@ fun InputScreen(id: String, original: Person?, engine: SajuEngine, places: List<
     }
 
     if (leaving) ConfirmDialog("저장하지 않고 나갈까요?", "지금 적은 내용은 사라져요.", "나가기", { leaving = false }, cancel = "계속 쓰기") { leaving = false; onCancel() }
-    if (pickingTime) TimeSheet(hour, minute, { pickingTime = false }) { h, m -> hour = h; minute = m; timeUnknown = false; pickingTime = false }
+    if (pickingTime) TimeSheet(hour, minute, { pickingTime = false }) { h, m, name -> hour = h; minute = m; range = name; timeUnknown = false; pickingTime = false }
     if (pickingPlace) PlaceSheet(places, { pickingPlace = false }) { p ->
         place = p?.full; longitude = p?.longitude; placeUnknown = p == null; pickingPlace = false
     }
 }
 
 @Composable
-private fun Field(label: String, error: String?, content: @Composable () -> Unit) {
+private fun Field(label: String, error: String?, announce: Boolean, content: @Composable () -> Unit) {
     CardBox(Modifier.semantics { if (error != null) error(error) }) {
         Text(label, Modifier.padding(bottom = 8.dp).semantics { heading() }, style = Type.label, color = if (error == null) palette.sub else palette.error)
         content()
-        if (error != null) Text(error, Modifier.padding(top = 8.dp), style = Type.small, color = palette.error)
+        if (error != null) Text(error, Modifier.padding(top = 8.dp).semantics { if (announce) liveRegion = LiveRegionMode.Assertive }, style = Type.small, color = palette.error)
     }
 }
 
@@ -292,7 +302,7 @@ private fun dateMask(text: AnnotatedString): TransformedText {
 }
 
 @Composable
-private fun TextInput(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier, keyboard: KeyboardOptions, label: String, transform: (AnnotatedString) -> TransformedText = { TransformedText(it, OffsetMapping.Identity) }) {
+private fun TextInput(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier, keyboard: KeyboardOptions, label: String, wrong: Boolean, transform: (AnnotatedString) -> TransformedText = { TransformedText(it, OffsetMapping.Identity) }) {
     val focus = LocalFocusManager.current
     BasicTextField(
         value, onChange, modifier.fillMaxWidth().semantics { contentDescription = label }, singleLine = true, textStyle = Type.opening.copy(color = palette.title), cursorBrush = SolidColor(palette.accent),
@@ -303,7 +313,7 @@ private fun TextInput(value: String, onChange: (String) -> Unit, hint: String, m
                     if (value.isEmpty()) Text(hint, style = Type.opening, color = palette.sub)
                     inner()
                 }
-                Box(Modifier.fillMaxWidth().heightIn(min = 1.dp).background(palette.edge))
+                Box(Modifier.fillMaxWidth().heightIn(min = if (wrong) 2.dp else 1.dp).background(if (wrong) palette.error else palette.edge))
             }
         },
     )
@@ -311,7 +321,7 @@ private fun TextInput(value: String, onChange: (String) -> Unit, hint: String, m
 
 @Composable
 private fun Choice(options: List<Pair<String, String>>, selected: String?, onSelect: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(CircleShape).background(palette.background).padding(4.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth().clip(CircleShape).background(palette.track).padding(4.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         options.forEach { (key, label) ->
             val on = key == selected
             Box(
@@ -372,7 +382,7 @@ fun Sheet(onDismiss: () -> Unit, handle: Boolean = true, content: @Composable ()
 }
 
 @Composable
-private fun TimeSheet(hour: Int?, minute: Int?, onDismiss: () -> Unit, onPick: (Int, Int) -> Unit) {
+private fun TimeSheet(hour: Int?, minute: Int?, onDismiss: () -> Unit, onPick: (Int, Int, String) -> Unit) {
     var h by rememberSaveable { mutableStateOf(hour ?: 12) }
     var m by rememberSaveable { mutableStateOf(minute ?: 0) }
     var picker by remember { mutableStateOf<TimePicker?>(null) }
@@ -383,7 +393,7 @@ private fun TimeSheet(hour: Int?, minute: Int?, onDismiss: () -> Unit, onPick: (
         Column(Modifier.padding(start = 24.dp, end = 24.dp, top = if (low) 12.dp else 0.dp, bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("태어난 시각", Modifier.semantics { heading() }, style = Type.bar, color = palette.title)
-                if (!low) Text(if (byRange) "들은 시간대를 고르면 그 가운데 시각으로 넣어요." else "출생 기록에 적힌 시계 시각 그대로 골라 주세요.", Modifier.padding(top = 4.dp), style = Type.small, color = palette.sub)
+                if (!low) Text(if (byRange) "들은 시간대를 고르면 그 가운데 시각으로 넣어요." else "출생 기록에 적힌 시계 시각 그대로 골라 주세요.", Modifier.padding(top = 4.dp), style = Type.small, color = palette.sub, textAlign = TextAlign.Center)
                 TextAction(if (byRange) "시계 시각으로 고르기" else "두 시간 단위로 고르기 (자시, 축시…)") { byRange = !byRange }
                 if (byRange) Column(Modifier.padding(vertical = 8.dp).selectableGroup()) {
                     RANGES.forEach { (label, at) ->
@@ -418,11 +428,13 @@ private fun TimeSheet(hour: Int?, minute: Int?, onDismiss: () -> Unit, onPick: (
                     Text(if (h == 0) "밤 12시, 자정이 막 지난 시각이에요" else if (h == 12) "낮 12시, 점심 무렵이에요" else "", style = Type.small, color = palette.accent)
                 }
             }
-            PillBar("취소", onDismiss, "이 시각으로") {
+            // 시간대를 아직 고르지 않았는데 정오로 들어가는 일이 없게 한다.
+            val chosen = RANGES.find { it.second == h * 60 + m }
+            PillBar("취소", onDismiss, "이 시각으로", enabled = !byRange || chosen != null) {
                 // 숫자를 자판으로 넣은 뒤 바로 누르면 아직 반영되지 않았다. 칸에서 빠져나와야 값이 들어온다.
                 val p = picker.takeIf { !byRange }
                 p?.clearFocus()
-                onPick(p?.hour ?: h, p?.minute ?: m)
+                onPick(p?.hour ?: h, p?.minute ?: m, if (byRange) chosen!!.first.substringBefore(" ·") else "")
             }
         }
     }
@@ -465,10 +477,10 @@ private fun PlaceSheet(places: List<Place>, onDismiss: () -> Unit, onPick: (Plac
             }
             LazyColumn(Modifier.weight(1f)) {
                 item { PlaceRow("모름 · 목록에 없음", "서울을 기준으로 계산해요") { onPick(null) } }
-                if (found.isEmpty()) item { Text("'$query'을(를) 찾지 못했어요. 지금의 시·군·구 이름으로도 찾아보세요.", Modifier.padding(24.dp), style = Type.body, color = palette.sub) }
+                if (found.isEmpty()) item { Text("'$query'에 맞는 곳을 찾지 못했어요. 지금의 시·군·구 이름이나 '부산', '경남' 같은 시·도 이름으로 찾아보세요.", Modifier.padding(24.dp), style = Type.body, color = palette.sub) }
                 found.forEach { (region, list) ->
                     item { Text(region, Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 4.dp).semantics { heading() }, style = Type.label, color = palette.sub) }
-                    list.forEach { p -> item { PlaceRow(p.full, p.matchedAlias(query)?.let { "옛 이름 또는 새 이름 '$it'" }) { onPick(p) } } }
+                    list.forEach { p -> item { PlaceRow(p.full, if (p.name.isEmpty()) "시·군·구는 몰라요" else p.matchedAlias(query)?.let { "'$it'도 여기예요" }) { onPick(p) } } }
                 }
             }
         }

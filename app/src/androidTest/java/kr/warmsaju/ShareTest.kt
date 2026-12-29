@@ -22,7 +22,7 @@ import org.junit.runner.RunWith
 
 /** 풀이 글의 모든 문단. 화면과 PDF가 하나도 빠뜨리지 않는지 볼 때 쓴다. */
 fun Report.texts(): List<String> = parts.flatMap { p ->
-    listOf(p.title, p.aha.plain()) + p.sections.flatMap { s ->
+    listOf(p.title, p.bridge, p.aha.plain()) + p.sections.flatMap { s ->
         listOf(s.name, s.title) + s.blocks.flatMap { b ->
             when (b) {
                 is Block.Paragraph -> listOf(b.h, b.s.plain())
@@ -58,7 +58,7 @@ class ShareTest {
         val text = PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)).use { pdf ->
             (0 until pdf.pageCount).joinToString("") { i ->
                 // 쪽 아래의 앱 이름과 쪽 번호는 문단 사이에 끼어드니 뺀다.
-                pdf.openPage(i).use { page -> page.textContents.joinToString("") { it.text }.let(::squash).replace(squash("따뜻한 사주 · ${r.asOf} 기준") + (i + 1), "") }
+                pdf.openPage(i).use { page -> page.textContents.joinToString("") { it.text }.let(::squash).replace(squash((if (hide) "" else "${p.name}님 · ") + "따뜻한 사주 · ${r.asOf} 기준") + (i + 1), "") }
             }
         }
         file.delete()

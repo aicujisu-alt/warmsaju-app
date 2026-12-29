@@ -58,7 +58,7 @@ data class Section(val name: String, val title: String, val blocks: List<Block>,
 
 @Serializable
 data class Part(
-    val title: String, val preview: String, val previewVaries: Boolean, val aha: List<Span>, val ahaVaries: Boolean, val sections: List<Section>,
+    val title: String, val bridge: String, val preview: String, val previewVaries: Boolean, val aha: List<Span>, val ahaVaries: Boolean, val sections: List<Section>,
 )
 
 @Serializable
@@ -79,7 +79,7 @@ data class CheckOption(val label: String, val ganzhi: String)
 data class Check(val title: String, val text: String, val options: List<CheckOption>)
 
 @Serializable
-data class PastQuestion(val year: String, val q: String, val why: String, val varies: Boolean = false) {
+data class PastQuestion(val year: String, val q: String, val why: String, val basis: String, val varies: Boolean = false) {
     // 해가 바뀌면 질문 목록이 달라지므로 답은 차례가 아니라 '연도+질문'으로 찾는다.
     val key get() = "$year $q"
 }
@@ -93,7 +93,14 @@ data class Report(
     val now: List<String>, val next: String, val nowVaries: Boolean,
     val checks: List<Check>, val basis: List<Pair2>, val past: List<PastQuestion>,
     val parts: List<Part>, val closing: String, val wit: String,
-)
+) {
+    val bestTime get() = if (minor) "새로 시작하기 좋은 때" else "결정하기 좋은 때"
+
+    // 마지막 '풀이 근거'는 부록이라 차례에서 세지 않는다.
+    val chapters get() = parts.size - 1
+    fun partNumber(i: Int) = if (i < chapters) "${i + 1}/$chapters" else "부록"
+    fun partTitle(i: Int) = if (i < chapters) parts[i].title else "부록 · ${parts[i].title}"
+}
 
 private val elementNames = mapOf("목" to "나무", "화" to "불", "토" to "흙", "금" to "쇠", "수" to "물")
 fun elementPlain(name: String) = elementNames.getValue(name)

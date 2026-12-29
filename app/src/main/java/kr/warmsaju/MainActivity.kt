@@ -6,16 +6,25 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kr.warmsaju.share.cleanShared
+import kr.warmsaju.share.copyToShare
+import kr.warmsaju.share.sendFile
 import kr.warmsaju.ui.AboutScreen
 import kr.warmsaju.ui.ConfirmDialog
+import kr.warmsaju.ui.FailedCard
 import kr.warmsaju.ui.HomeScreen
 import kr.warmsaju.ui.InputScreen
 import kr.warmsaju.ui.Loading
@@ -38,7 +47,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Root(vm: AppViewModel) {
     val people by vm.people.collectAsState()
-    val broken by vm.storeBroken.collectAsState()
+    val broken by vm.broken.collectAsState()
+    val context = LocalContext.current
     val saveFailed by vm.saveFailed.collectAsState()
     val report by vm.report.collectAsState()
     val stack by vm.stack.collectAsState(vm.currentStack)
@@ -47,20 +57,23 @@ private fun Root(vm: AppViewModel) {
     val screen = stack.last()
     BackHandler(stack.size > 1) { vm.back() }
     // 떠난 화면의 내용은 버린다. 안 그러면 '사주 추가'에 앞 사람 정보가 남아 있다.
-    val seen = remember { mutableSetOf<String>() }
+    val seen = rememberSaveable { arrayListOf<String>() }
     LaunchedEffect(stack) {
         val open = stack.map(Screen::save).toSet()
         // 한 사람을 보는 동안에는 부마다 읽던 자리를 남겨 둔다.
         val alive = open + seen.filter { it.startsWith("reading/") && "summary/${it.split("/")[1]}" in open }
-        (seen - alive).forEach(holder::removeState)
+        (seen.toSet() - alive).forEach(holder::removeState)
         seen.clear(); seen += alive
     }
 
     // 화면마다 스크롤 위치와 쓰던 내용을 따로 지킨다. 돌아오면 보던 자리다.
-    holder.SaveableStateProvider(screen.save()) {
+    // 버튼이 화면마다 같은 자리에 있어, 화면이 바뀐 직후의 누름은 앞 화면을 두 번 누른 것으로 보고 흘려보낸다.
+    Box(Modifier.pointerInput(Unit) {
+        awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { if (it.changedToDown() && it.uptimeMillis - vm.movedAt < 400) it.consume() } }
+    }) { holder.SaveableStateProvider(screen.save()) {
         when (screen) {
             Screen.Home -> {
-                HomeScreen(list, broken, { vm.open(Screen.Summary(it.id)) }, vm::add, { vm.open(Screen.Input(it.id)) }, { vm.delete(it.id) }, { vm.open(Screen.About) })
+                HomeScreen(list, broken.isNotEmpty(), { sendFile(context, copyToShare(context, broken.last()), "application/json") }, vm::deleteBroken, { vm.open(Screen.Summary(it.id)) }, vm::add, { vm.open(Screen.Input(it.id)) }, { vm.delete(it.id) }, { vm.open(Screen.About) })
                 LaunchedEffect(Unit) { runCatching { vm.engine.warmUp() } } // 미리 켜 둔다. 오류는 풀이를 열 때 알린다.
             }
             Screen.About -> AboutScreen(vm.engine.version, vm::back)
@@ -79,7 +92,7 @@ private fun Root(vm: AppViewModel) {
                     LaunchedEffect(screen.part) { vm.read(id, screen.part) }
                     ReadingScreen(person.name, ready.report, screen.part, vm::back) { vm.replace(Screen.Reading(id, it)) }
                 }
-                else if (screen is Screen.Reading) OneScreen("", vm::back) { item { Loading() } }
+                else if (screen is Screen.Reading) OneScreen("", vm::back) { item { if (state is ReportState.Failed) FailedCard { vm.load(id, retry = true) } else Loading() } }
                 else SummaryScreen(
                     person, state, vm::back, { vm.open(Screen.Reading(id, it)) }, { vm.open(Screen.Input(id)) }, { vm.delete(id) },
                     { key, yes -> vm.answer(id, key, yes) }, { vm.load(id, retry = true) },
@@ -87,6 +100,6 @@ private fun Root(vm: AppViewModel) {
                 )
             }
         }
-    }
+    } }
     if (saveFailed) ConfirmDialog("저장하지 못했어요", "저장 공간을 확인해 주세요. 지금 넣은 내용은 앱을 닫으면 사라져요.", "다시 저장", vm::ignoreSaveFailure, "닫기", danger = false, onConfirm = vm::write)
 }

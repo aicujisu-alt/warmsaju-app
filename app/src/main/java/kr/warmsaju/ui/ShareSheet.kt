@@ -26,8 +26,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import java.io.IOException
@@ -58,7 +60,7 @@ fun ShareSheet(person: Person, reportFor: suspend (Boolean) -> Report, onDismiss
             try {
                 val report = reportFor(hide)
                 val file = withContext(Dispatchers.IO) {
-                    newSharedFile(context, (if (hide) "사주 풀이" else "${person.name}님의 사주") + extension).also { f -> f.outputStream().use { write(report, it) } }
+                    newSharedFile(context, if (hide) "사주 풀이" else "${person.name}님의 사주", extension).also { f -> f.outputStream().use { write(report, it) } }
                 }
                 sendFile(context, file, mime)
                 onDismiss()
@@ -84,7 +86,7 @@ fun ShareSheet(person: Person, reportFor: suspend (Boolean) -> Report, onDismiss
             if (hide) Text("이름 대신 이미지에는 '나', PDF에는 '당신'으로 나와요. 다만 PDF에 남는 여덟 글자와 나이로 태어난 날을 짐작할 수 있어요.", style = Type.small, color = palette.sub)
             Option("이미지 한 장", if (hide) "별명과 나를 닮은 한 문장" else "별명과 나를 닮은 한 문장, 여덟 글자") { make(".png", "image/png") { r, out -> writeImage(r, person, hide, out) } }
             Option("PDF로 전체 풀이", "처음부터 끝까지 모두") { make(".pdf", "application/pdf") { r, out -> writePdf(r, person, hide, out) } }
-            Text(status.ifEmpty { "다른 사람의 사주라면 보내기 전에 한번 물어봐 주세요." }, style = Type.small, color = palette.sub)
+            Text(status.ifEmpty { "다른 사람의 사주라면 보내기 전에 한번 물어봐 주세요." }, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = Type.small, color = palette.sub)
         }
     }
 }

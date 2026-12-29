@@ -53,7 +53,7 @@ import kr.warmsaju.data.elementPlain
 
 /** 여덟 글자 표, 다섯 기운, 확인할 점. 전문 용어는 펼쳐야 나온다. */
 @Composable
-fun ChartCard(r: Report) {
+fun ChartCard(r: Report, onFold: () -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     CardBox(Modifier.animateContentSize(tween(300, easing = OneEasing)), padding = PaddingValues(16.dp)) {
         Pillars(r.pillars, open)
@@ -71,7 +71,7 @@ fun ChartCard(r: Report) {
             Text("계산 근거", Modifier.semantics { heading() }, style = Type.label, color = palette.title)
             r.basis.forEach { Term(it) }
         }
-        ExpandRow(if (open) "접기" else "자세히 보기", open) { open = !open }
+        ExpandRow(if (open) "접기" else "자세히 보기", open) { if (open) onFold(); open = !open }
     }
 }
 
@@ -155,7 +155,7 @@ private fun Glyph(hanja: String, korean: String, element: String, unknown: Boole
 private fun Elements(elements: List<ElementCount>, six: Boolean) {
     val spoken = elements.joinToString(", ") { "${elementPlain(it.name)} ${it.count}" }
     Column(Modifier.padding(top = 20.dp, start = 8.dp, end = 8.dp).clearAndSetSemantics { contentDescription = "다섯 기운. $spoken" }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(if (six) "다섯 기운 (시주를 뺀 여섯 글자)" else "다섯 기운", style = Type.label, color = palette.title)
+        Text(if (six) "다섯 기운 (태어난 시를 뺀 여섯 글자)" else "다섯 기운", style = Type.label, color = palette.title)
         elements.forEach { e ->
             val (ink, fill) = palette.element(e.name)
             Row(verticalAlignment = Alignment.CenterVertically) {

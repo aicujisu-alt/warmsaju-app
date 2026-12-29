@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,11 +19,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -60,30 +66,40 @@ fun ReadingScreen(name: String, report: Report, index: Int, onBack: () -> Unit, 
     // 이어지는 문단은 한 카드에 담고, 표와 연표는 따로 둔다.
     val sections = remember(part) { part.sections.map { it to groups(it.blocks) } }
     val jump = part.sections.size >= 4
+    // 머리말과 장 이름 줄 다음부터, 앞선 장들의 제목과 카드를 센다.
+    val starts = remember(sections) { sections.indices.map { i -> 2 + sections.take(i).sumOf { 1 + it.second.size } } }
+    val chips = with(LocalDensity.current) { 56.dp.roundToPx() }
+    val current by remember(starts) {
+        derivedStateOf { list.layoutInfo.visibleItemsInfo.firstOrNull { it.offset + it.size > chips * 2 }?.let { top -> starts.indexOfLast { it <= top.index } } ?: -1 }
+    }
+    fun go(i: Int) { scope.launch { list.animateScrollToItem(starts[i], -chips) } }
     OneScreen(
-        title = part.title, onBack = onBack, subtitle = "${name}님 · ${index + 1}/${report.parts.size}", hideBottomOnScroll = true, listState = list,
+        title = part.title, onBack = onBack, subtitle = if (jump && current >= 0) "${report.partNumber(index)} · ${sections[current].first.name}" else "${name}님 · ${report.partNumber(index)}", hideBottomOnScroll = true, listState = list,
+        pinned = if (jump) { {
+            val row = rememberScrollState()
+            LaunchedEffect(current) { if (current >= 0) row.animateScrollTo(row.maxValue * current / sections.lastIndex) } // 지금 장의 이름이 늘 보이게 한다.
+            Row(Modifier.fillMaxWidth().horizontalScroll(row).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                sections.forEachIndexed { i, (s, _) -> SectionChip(s.name, i == current) { go(i) } }
+            }
+        } } else null,
         header = {
-            Text(part.title, Modifier.semantics { heading() }, style = Type.hero, color = palette.title, textAlign = TextAlign.Center)
+            val opening = index > 0 && part.aha.isNotEmpty()
+            // 아래에 여는 글이 이어지면 제목도 글과 왼쪽을 맞춘다.
+            Text(part.title, (if (opening) Modifier.fillMaxWidth().padding(start = 4.dp) else Modifier).semantics { heading() }, style = Type.hero, color = palette.title, textAlign = if (opening) TextAlign.Start else TextAlign.Center)
             // 첫 부의 여는 글은 요약 맨 위에서 이미 읽었다.
-            if (index > 0 && part.aha.isNotEmpty()) Rich(part.aha, Modifier.fillMaxWidth().padding(start = 4.dp, top = 16.dp), style = Type.opening, color = palette.title)
-            if (index > 0 && part.ahaVaries) VariesTag(Modifier.padding(top = 10.dp))
+            if (opening) Rich(part.aha, Modifier.fillMaxWidth().padding(start = 4.dp, top = 16.dp), style = Type.opening, color = palette.title)
+            if (index > 0 && part.ahaVaries) VariesTag(Modifier.align(if (opening) Alignment.Start else Alignment.CenterHorizontally).padding(start = 4.dp, top = 10.dp))
         },
         bottom = {
             PillBar(
                 "이전", if (index > 0) { { onPart(index - 1) } } else null,
-                if (last) "요약으로 돌아가기" else "다음: ${report.parts[index + 1].title}", if (last) onBack else { { onPart(index + 1) } },
+                if (last) "요약으로 돌아가기" else "다음: ${report.partTitle(index + 1)}", onRight = if (last) onBack else { { onPart(index + 1) } },
             )
         },
     ) {
         if (jump) item {
-            FlowRow(Modifier.padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                sections.forEachIndexed { i, (s, _) ->
-                    // 머리말과 이 줄 다음부터, 앞선 장들의 제목과 카드를 센다.
-                    val at = 2 + sections.take(i).sumOf { 1 + it.second.size }
-                    Box(Modifier.clip(CircleShape).clickable(role = Role.Button) { scope.launch { list.animateScrollToItem(at) } }.heightIn(min = 48.dp), Alignment.Center) {
-                        Text(s.name, Modifier.clip(CircleShape).background(palette.card).border(1.dp, palette.edge, CircleShape).padding(horizontal = 14.dp, vertical = 7.dp), style = Type.label, color = palette.accent)
-                    }
-                }
+            FlowRow(Modifier.padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                sections.forEachIndexed { i, (s, _) -> SectionChip(s.name, false) { go(i) } }
             }
         }
         sections.forEach { (s, groups) ->
@@ -94,10 +110,21 @@ fun ReadingScreen(name: String, report: Report, index: Int, onBack: () -> Unit, 
                     if (s.varies) VariesTag(Modifier.padding(top = 8.dp))
                 }
             }
-            groups.forEach { g -> item { BlockGroup(g) } }
+            groups.forEach { g -> item { BlockGroup(g, report.bestTime) } }
         }
-        if (part.title == "운을 여는 습관") item { Text("왜 이 기운인지는 '풀이 근거'에 있어요.", Modifier.padding(horizontal = 24.dp, vertical = 12.dp), style = Type.item, color = palette.sub) }
+        if (part.title == "운을 여는 습관") item { Text("왜 이 기운인지는 맨 뒤 부록 '풀이 근거'에 있어요.", Modifier.padding(horizontal = 24.dp, vertical = 12.dp), style = Type.item, color = palette.sub) }
+        if (part.bridge.isNotEmpty()) item { Text(part.bridge, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp), style = Type.opening, color = palette.title) }
         if (last) item { Text("${report.asOf} 기준 풀이", Modifier.fillMaxWidth().padding(24.dp), style = Type.small, color = palette.sub) }
+    }
+}
+
+@Composable
+private fun SectionChip(name: String, on: Boolean, onClick: () -> Unit) {
+    Box(Modifier.clip(CircleShape).selectable(on, role = Role.Tab, onClick = onClick).heightIn(min = 48.dp), Alignment.Center) {
+        Text(
+            name, Modifier.clip(CircleShape).background(if (on) palette.accent else palette.card).border(1.dp, if (on) palette.accent else palette.edge, CircleShape).padding(horizontal = 14.dp, vertical = 7.dp),
+            style = Type.label, color = if (on) palette.onAccent else palette.accent, maxLines = 1,
+        )
     }
 }
 
@@ -107,7 +134,7 @@ private fun groups(blocks: List<Block>): List<List<Block>> = blocks.fold(mutable
 }
 
 @Composable
-private fun BlockGroup(group: List<Block>) {
+private fun BlockGroup(group: List<Block>, bestTime: String) {
     when (val b = group.first()) {
         is Block.Paragraph -> CardBox {
             group.forEachIndexed { i, p -> ParagraphItem(p as Block.Paragraph, i == 0) }
@@ -119,7 +146,7 @@ private fun BlockGroup(group: List<Block>) {
         is Block.Decades -> CardBox(padding = PaddingValues(12.dp)) { DecadeList(b.items) }
         is Block.Years -> CardBox(padding = PaddingValues(vertical = 12.dp)) {
             Text(b.title, Modifier.padding(horizontal = 24.dp, vertical = 10.dp).semantics { heading() }, style = Type.strong, color = palette.title)
-            b.items.forEachIndexed { i, y -> YearItem(y, i == 0) }
+            b.items.forEachIndexed { i, y -> YearItem(y, i == 0, bestTime) }
         }
         is Block.Months -> CardBox(padding = PaddingValues(12.dp)) {
             Text(b.title, Modifier.padding(horizontal = 12.dp, vertical = 10.dp).semantics { heading() }, style = Type.strong, color = palette.title)
@@ -160,7 +187,7 @@ private fun DecadeList(items: List<Decade>) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text(head[0], style = Type.bar, color = if (past) palette.sub else palette.title)
                 Text(head[1], style = Type.small, color = palette.sub)
-                if (d.verdict.isNotEmpty()) VerdictTag(d.verdict)
+                if (d.verdict.isNotEmpty()) VerdictTag(d.verdict, d.now)
                 if (d.now) Text("지금", style = Type.label, color = palette.accent)
                 if (d.varies) VariesTag()
             }
@@ -172,7 +199,7 @@ private fun DecadeList(items: List<Decade>) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun YearItem(y: YearRow, first: Boolean) {
+private fun YearItem(y: YearRow, first: Boolean, bestTime: String) {
     var open by rememberSaveable(y.year) { mutableStateOf(first) }
     Column(
         Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.semantics { stateDescription = if (open) "펼쳐짐" else "접힘" }.animateContentSize(tween(300, easing = OneEasing)).heightIn(min = 64.dp).padding(horizontal = 24.dp, vertical = 12.dp),
@@ -188,7 +215,7 @@ private fun YearItem(y: YearRow, first: Boolean) {
         Text(y.topic, style = Type.item, color = palette.sub)
         if (open) {
             Text(y.todo, style = Type.body, color = palette.body)
-            if (y.`when`.isNotEmpty()) Text("결정하기 좋은 때 · ${y.`when`}", style = Type.strong, color = palette.accent)
+            if (y.`when`.isNotEmpty()) Text("$bestTime · ${y.`when`}", style = Type.strong, color = palette.accent)
             if (y.watch.isNotEmpty()) Text("살필 것 · ${y.watch}", style = Type.item, color = palette.body)
             Text(y.basis, style = Type.small, color = palette.sub)
         }
@@ -208,6 +235,6 @@ private fun MonthItem(m: MonthRow) {
             Text("${m.ganzhi} · ${m.tenGod} · ${m.stage}", style = Type.small, color = palette.sub)
             if (m.varies) VariesTag()
         }
-        if (m.verdict.isNotEmpty()) VerdictTag(m.verdict)
+        if (m.verdict.isNotEmpty()) VerdictTag(m.verdict, m.now)
     }
 }

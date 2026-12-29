@@ -6,6 +6,7 @@ import android.view.inspector.WindowInspector
 import android.widget.EditText
 import android.widget.NumberPicker
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -18,6 +19,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import kr.warmsaju.data.PeopleStore
 import kr.warmsaju.data.Person
 import kr.warmsaju.data.SajuEngine
 import kr.warmsaju.ui.InputScreen
@@ -73,11 +75,21 @@ class InputTest {
         show()
         rule.onNodeWithText("오전 9:30").performScrollTo().performClick()
         rule.onNodeWithText("두 시간 단위로 고르기 (자시, 축시…)").performScrollTo().performClick()
+        // 고르기 전에는 확인을 누를 수 없다. 정오로 들어가면 안 된다.
+        rule.onNodeWithText("이 시각으로").assertIsNotEnabled()
         rule.onNodeWithText("미시 · 오후 1:30~오후 3:30").performScrollTo().performClick()
         rule.onNodeWithText("이 시각으로").performClick()
+        rule.onNodeWithText("미시 (오후 2:30)").assertExists()
         rule.onNodeWithText("저장").performClick()
         rule.waitUntil(5000) { out != null }
         assertEquals(14 to 30, out!!.hour to out!!.minute)
+    }
+
+    @Test fun 여섯_자리로_적고_떠나면_바로_알린다() {
+        show(null)
+        rule.onNodeWithContentDescription("생년월일 여덟 자리").performTextInput("580312")
+        rule.onNodeWithContentDescription("성명").performClick()
+        rule.onNodeWithText("태어난 해를 네 자리로 적어 주세요. 예: 1958년 3월 12일은 19580312").assertExists()
     }
 
     @Test fun 엔진이_켜지지_않으면_음력_칸에서_알린다() {
@@ -89,11 +101,13 @@ class InputTest {
     }
 
     @Test fun 저장하지_못하면_알리고_같은_화면은_한_번만_연다() {
+        // 사용자의 목록을 건드리지 않게 임시 폴더에 저장한다.
         val app = instrumentation.targetContext.applicationContext as App
-        val vm = AppViewModel(app, SavedStateHandle())
+        val dir = File(app.cacheDir, "test-store").apply { deleteRecursively(); mkdirs() }
+        val vm = AppViewModel(app, SavedStateHandle(), PeopleStore(File(dir, "people.json")))
         rule.waitUntil(5000) { vm.people.value != null }
-        // 새 파일이 놓일 자리를 폴더로 막아 쓰기를 실패시킨다. 저장된 목록은 건드리지 않는다.
-        val block = File(app.noBackupFilesDir, "people.json.new")
+        // 새 파일이 놓일 자리를 폴더로 막아 쓰기를 실패시킨다.
+        val block = File(dir, "people.json.new")
         assertTrue(block.mkdir())
         try {
             rule.runOnUiThread { vm.add(); vm.add() }
@@ -102,7 +116,7 @@ class InputTest {
             rule.waitUntil(5000) { vm.saveFailed.value }
             assertEquals("홍길동", vm.people.value!!.first().name)
         } finally {
-            block.delete()
+            dir.deleteRecursively()
         }
     }
 }

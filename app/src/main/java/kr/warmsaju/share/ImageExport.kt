@@ -36,7 +36,7 @@ fun drawShareImage(r: Report, person: Person, hide: Boolean): Bitmap {
     val big = layout(if (r.wit.isEmpty()) twoLines(r.line) else halves(r.wit), paint(56f, TITLE, true), inner, 1.4f, center)
     val small = if (r.wit.isEmpty()) null else layout(twoLines(r.line), paint(38f, INK), inner, 1.5f, center)
     val foot = layout("당신은 어떤 사람인가요? · 따뜻한 사주", paint(34f, SUB), inner, 1.4f, center)
-    val chart = if (hide) 0f else 330f
+    val chart = if (hide) 0f else 380f
     val parts = listOfNotNull(who to 8f, alias to 44f, big to 36f, small?.let { it to 0f })
     val total = parts.sumOf { (l, gap) -> (l.height + gap).toDouble() }.toFloat()
     val bottom = h - 110f - foot.height
@@ -44,14 +44,16 @@ fun drawShareImage(r: Report, person: Person, hide: Boolean): Bitmap {
     fun put(l: android.text.StaticLayout, at: Float) { c.save(); c.translate(margin, at); l.draw(c); c.restore() }
     parts.forEach { (l, gap) -> put(l, y); y += l.height + gap }
     if (!hide) {
-        val box = 140f; val gap = 20f; val left = (w - box * 4 - gap * 3) / 2; val top = bottom - chart
+        val box = 152f; val gap = 20f; val left = (w - box * 4 - gap * 3) / 2; val top = bottom - chart + 48f
         r.pillars.forEachIndexed { i, p ->
+            val mine = p.key == "day"
+            c.drawText(mapOf("hour" to "시", "day" to "일 · 나", "month" to "월", "year" to "연").getValue(p.key), left + i * (box + gap) + box / 2, top - 18f, paint(30f, if (mine) ACCENT else SUB, mine).apply { textAlign = Paint.Align.CENTER })
             listOf(Triple(p.stem, p.stemKo, p.stemElement), Triple(p.branch, p.branchKo, p.branchElement)).forEachIndexed { k, (hanja, korean, element) ->
                 val x = left + i * (box + gap); val t = top + k * (box + 12f)
                 val (ink, fill) = LightPalette.element(element)
                 c.drawRoundRect(RectF(x, t, x + box, t + box), 28f, 28f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (p.unknown) 0xFFF3F3F5.toInt() else fill.toArgb() })
                 fun word(text: String, size: Float, dy: Float) = c.drawText(text, x + box / 2, t + dy, paint(size, SUB).apply { textAlign = Paint.Align.CENTER; if (!p.unknown) color = ink.toArgb() })
-                if (p.unknown) word("모름", 32f, 82f) else { word(hanja, 64f, 80f); word("$korean · ${elementPlain(element)}", 26f, 120f) }
+                if (p.unknown) word("모름", 34f, 88f) else { word(hanja, 68f, 84f); word("$korean · ${elementPlain(element)}", 32f, 130f) }
             }
         }
     }

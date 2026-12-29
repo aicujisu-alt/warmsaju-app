@@ -1,9 +1,11 @@
 package kr.warmsaju
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import java.io.File
 import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneId
@@ -18,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kr.warmsaju.data.PeopleStore
 import kr.warmsaju.data.Person
 import kr.warmsaju.data.Report
 import kr.warmsaju.share.cleanShared
@@ -62,7 +65,9 @@ sealed interface ReportState {
 
 val KOREA: ZoneId = ZoneId.of("Asia/Seoul")
 
-class AppViewModel(application: Application, private val saved: SavedStateHandle) : AndroidViewModel(application) {
+class AppViewModel @JvmOverloads constructor(
+    application: Application, private val saved: SavedStateHandle, private val store: PeopleStore = (application as App).store,
+) : AndroidViewModel(application) {
     private val app get() = getApplication<App>()
     val engine get() = app.engine
     val places get() = app.places
@@ -72,8 +77,8 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
     val people: StateFlow<List<Person>?> = _people
     private val _saveFailed = MutableStateFlow(false)
     val saveFailed: StateFlow<Boolean> = _saveFailed
-    private val _storeBroken = MutableStateFlow(false)
-    val storeBroken: StateFlow<Boolean> = _storeBroken
+    private val _broken = MutableStateFlow<List<File>>(emptyList())
+    val broken: StateFlow<List<File>> = _broken
 
     private val stackState = saved.getStateFlow("stack", arrayListOf("home"))
     val stack = stackState.map { it.map(Screen::restore) }
@@ -87,27 +92,33 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
 
     init {
         viewModelScope.launch {
-            val loaded = withContext(Dispatchers.IO) { app.store.load() }
-            _storeBroken.value = loaded.broken
+            val loaded = withContext(Dispatchers.IO) { store.load() }
+            _broken.value = loaded.broken
             _people.value = loaded.people
             refreshCards()
         }
     }
 
-    /** 두 번 빠르게 눌러도 같은 화면이 겹쳐 열리지 않게 한다. */
-    fun open(screen: Screen) { if (currentStack.last()::class != screen::class) saved["stack"] = ArrayList(stackState.value + screen.save()) }
-    fun replace(screen: Screen) { saved["stack"] = ArrayList(stackState.value.dropLast(1) + screen.save()) }
-    fun back() { if (stackState.value.size > 1) saved["stack"] = ArrayList(stackState.value.dropLast(1)) }
+    /** 화면이 마지막으로 바뀐 때. 두 번 누른 손가락이 새 화면의 버튼까지 누르지 않게 하는 데 쓴다. */
+    var movedAt = 0L
+        private set
+
+    private fun go(stack: List<String>) { movedAt = SystemClock.uptimeMillis(); saved["stack"] = ArrayList(stack) }
+
+    /** 같은 화면이 겹쳐 열리지 않게 한다. */
+    fun open(screen: Screen) { if (currentStack.last()::class != screen::class) go(stackState.value + screen.save()) }
+    fun replace(screen: Screen) = go(stackState.value.dropLast(1) + screen.save())
+    fun back() { if (stackState.value.size > 1) go(stackState.value.dropLast(1)) }
 
     fun add() = open(Screen.Input(UUID.randomUUID().toString()))
-    fun home() { saved["stack"] = arrayListOf("home") }
+    fun home() = go(listOf("home"))
 
     fun person(id: String) = _people.value?.find { it.id == id }
 
     /** 같은 사람을 같은 날 다시 열면 만들어 둔 풀이를 쓴다. 날짜가 바뀌면 새로 만든다. */
     fun load(id: String, retry: Boolean = false) {
         val person = person(id) ?: return
-        val key = person.copy(answers = emptyMap(), read = 0, alias = "", line = "", engine = "") to LocalDate.now(KOREA)
+        val key = person.copy(answers = emptyMap(), read = 0, seen = emptySet(), alias = "", line = "", engine = "") to LocalDate.now(KOREA)
         if (key == reportKey && !retry) return
         // 날짜만 바뀌었으면 새 풀이가 될 때까지 보던 풀이를 둔다. 읽던 자리를 잃지 않는다.
         val keep = reportKey?.first == key.first && _report.value is ReportState.Ready
@@ -134,7 +145,7 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
         update { list -> if (list.none { it.id == person.id }) listOf(person) + list else list.map { if (it.id == person.id) person else it } }
         refreshCards()
         val rest = stackState.value.dropLast(1).filterNot { it == Screen.Summary(person.id).save() }
-        saved["stack"] = ArrayList(rest + Screen.Summary(person.id).save())
+        go(rest + Screen.Summary(person.id).save())
     }
 
     fun delete(id: String) {
@@ -147,7 +158,11 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
         list.map { if (it.id != id) it else it.copy(answers = if (yes == null) it.answers - key else it.answers + (key to yes)) }
     }
 
-    fun read(id: String, part: Int) { if (person(id)?.read != part) update { list -> list.map { if (it.id == id) it.copy(read = part) else it } } }
+    fun read(id: String, part: Int) {
+        if (person(id)?.let { it.read == part && part in it.seen } == false) update { list -> list.map { if (it.id == id) it.copy(read = part, seen = it.seen + part) else it } }
+    }
+
+    fun deleteBroken() { _broken.value.forEach { it.delete() }; _broken.value = emptyList() }
 
     private fun update(change: (List<Person>) -> List<Person>) {
         // 목록을 읽기 전에는 화면이 뜨지 않는다. 그래도 빈 목록으로 파일을 덮는 일은 막는다.
@@ -159,7 +174,7 @@ class AppViewModel(application: Application, private val saved: SavedStateHandle
     fun write() {
         _saveFailed.value = false
         viewModelScope.launch(Dispatchers.IO) {
-            writing.withLock { try { app.store.save(_people.value.orEmpty()) } catch (_: IOException) { _saveFailed.value = true } }
+            writing.withLock { try { store.save(_people.value.orEmpty()) } catch (_: IOException) { _saveFailed.value = true } }
         }
     }
 

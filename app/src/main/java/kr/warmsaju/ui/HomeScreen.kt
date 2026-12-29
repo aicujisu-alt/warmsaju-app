@@ -26,8 +26,9 @@ import androidx.compose.ui.unit.dp
 import kr.warmsaju.data.Person
 
 @Composable
-fun HomeScreen(people: List<Person>, storeBroken: Boolean, onOpen: (Person) -> Unit, onAdd: () -> Unit, onEdit: (Person) -> Unit, onDelete: (Person) -> Unit, onAbout: () -> Unit) {
+fun HomeScreen(people: List<Person>, storeBroken: Boolean, onSendBroken: () -> Unit, onDeleteBroken: () -> Unit, onOpen: (Person) -> Unit, onAdd: () -> Unit, onEdit: (Person) -> Unit, onDelete: (Person) -> Unit, onAbout: () -> Unit) {
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
+    var dropping by rememberSaveable { mutableStateOf(false) }
     OneScreen(
         title = "따뜻한 사주",
         actions = { OverflowMenu("앱 정보" to onAbout) },
@@ -38,7 +39,10 @@ fun HomeScreen(people: List<Person>, storeBroken: Boolean, onOpen: (Person) -> U
         bottom = { Box(Modifier.fillMaxWidth(), Alignment.Center) { FilledButton("사주 추가", onClick = onAdd) } },
     ) {
         if (storeBroken) item {
-            CardBox { Text("저장한 목록을 읽지 못해 빈 목록으로 시작할게요. 원래 파일은 지우지 않고 따로 남겨 뒀어요.", style = Type.body, color = palette.error) }
+            CardBox {
+                Text("저장한 목록을 읽지 못해 새 목록으로 시작했어요. 읽지 못한 파일은 이 휴대폰에 남겨 뒀어요. 이름과 생년월일이 들어 있으니, 필요 없으면 지워 주세요.", style = Type.body, color = palette.error)
+                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { SoftButton("파일 보내기", onClick = onSendBroken); SoftButton("지우기") { dropping = true } }
+            }
         }
         if (people.isEmpty()) item {
             CardBox(padding = PaddingValues(horizontal = 24.dp, vertical = 36.dp)) {
@@ -50,6 +54,7 @@ fun HomeScreen(people: List<Person>, storeBroken: Boolean, onOpen: (Person) -> U
             PersonCard(p, { onOpen(p) }, { onEdit(p) }, { deleting = p.id })
         }
     }
+    if (dropping) ConfirmDialog("읽지 못한 파일을 지울까요?", "그 안의 이름과 생년월일은 되돌릴 수 없어요.", "삭제", { dropping = false }) { dropping = false; onDeleteBroken() }
     people.find { it.id == deleting }?.let { p -> DeleteDialog(p, { deleting = null }) { deleting = null; onDelete(p) } }
 }
 

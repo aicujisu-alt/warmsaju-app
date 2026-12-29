@@ -70,6 +70,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -104,6 +105,7 @@ fun OneScreen(
     bottom: (@Composable () -> Unit)? = null,
     hideBottomOnScroll: Boolean = false,
     listState: LazyListState = rememberLazyListState(),
+    pinned: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     var scrollingDown by remember { mutableStateOf(false) }
@@ -159,8 +161,8 @@ fun OneScreen(
             }
             if (listening && bottom != null && !typing) Box(Modifier.semantics { isTraversalGroup = true; traversalIndex = 1f }) { bar() }
         }
-        Row(
-            Modifier.semantics { isTraversalGroup = true; traversalIndex = -1f }.fillMaxWidth().background(palette.background).padding(top = status).heightIn(min = BarHeight).padding(horizontal = 8.dp),
+        Column(Modifier.semantics { isTraversalGroup = true; traversalIndex = -1f }.fillMaxWidth().background(palette.background).padding(top = status)) { Row(
+            Modifier.fillMaxWidth().heightIn(min = BarHeight).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) IconAction(R.drawable.ic_back, "뒤로", onBack)
@@ -171,6 +173,8 @@ fun OneScreen(
                 if (subtitle.isNotEmpty()) Text(subtitle, style = Type.small, color = palette.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             actions()
+        }
+            if (pinned != null && collapsed && expanded > 0.dp) pinned()
         }
         // 글자를 넣는 동안에는 막대를 치운다. 쓰는 칸을 가린다.
         if (bottom != null && !listening && !typing) AnimatedVisibility(
@@ -215,19 +219,19 @@ fun Bridge(text: String) {
 
 /** 바닥에 떠 있는 알약 막대. 늘 버튼 두 개를 담는다. */
 @Composable
-fun PillBar(left: String, onLeft: (() -> Unit)?, right: String, onRight: () -> Unit) {
+fun PillBar(left: String, onLeft: (() -> Unit)?, right: String, enabled: Boolean = true, onRight: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().shadow(8.dp, CircleShape).clip(CircleShape).background(palette.card).border(1.dp, palette.line, CircleShape).padding(6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (onLeft != null) BarButton(left, palette.title, Color.Transparent, Modifier.weight(1f), onLeft)
-        BarButton(right, palette.onAccent, palette.accent, Modifier.weight(if (onLeft != null) 1.4f else 1f), onRight)
+        if (onLeft != null) BarButton(left, palette.title, Color.Transparent, Modifier.weight(1f), onClick = onLeft)
+        BarButton(right, if (enabled) palette.onAccent else palette.sub, if (enabled) palette.accent else palette.track, Modifier.weight(if (onLeft != null) 1.4f else 1f), enabled, onRight)
     }
 }
 
 @Composable
-private fun BarButton(text: String, color: Color, background: Color, modifier: Modifier, onClick: () -> Unit) {
-    Box(modifier.clip(CircleShape).background(background).clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp), Alignment.Center) {
+private fun BarButton(text: String, color: Color, background: Color, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(modifier.clip(CircleShape).background(background).clickable(enabled, role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp), Alignment.Center) {
         Text(text, style = Type.strong, color = color, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -262,18 +266,19 @@ fun VariesTag(modifier: Modifier = Modifier) {
     Text("시각에 따라 달라요", modifier.clip(CircleShape).border(1.dp, palette.edge, CircleShape).padding(horizontal = 10.dp, vertical = 3.dp), style = Type.small, color = palette.sub)
 }
 
-/** 길흉은 색이 아니라 모양과 글자로 나눈다. */
+/** 길흉은 색이 아니라 모양과 글자로 나눈다. 옅은 강조색 줄 위(now)에서는 바탕에 묻히지 않게 테두리를 준다. */
 @Composable
-fun VerdictTag(verdict: String, modifier: Modifier = Modifier) {
+fun VerdictTag(verdict: String, now: Boolean = false) {
     val (mark, fill, ink) = when (verdict) {
-        "순조" -> Triple("○", palette.accentSoft, palette.accent)
+        "순조" -> Triple("○", if (now) palette.card else palette.accentSoft, palette.accent)
         "살핌" -> Triple("△", Color.Transparent, palette.title)
         "조심" -> Triple("!", palette.title, palette.card)
         else -> Triple("–", Color.Transparent, palette.sub)
     }
     Row(
-        modifier.clip(CircleShape).background(fill).border(1.dp, if (verdict == "살핌") palette.title else if (fill == Color.Transparent) palette.edge else fill, CircleShape)
-            .padding(horizontal = 10.dp, vertical = 3.dp).semantics(mergeDescendants = true) { contentDescription = verdict },
+        // 따로 초점을 받지 않고, 놓인 줄과 함께 읽힌다.
+        Modifier.clip(CircleShape).background(fill).border(1.dp, if (verdict == "살핌") palette.title else if (fill == Color.Transparent) palette.edge else if (now) ink else fill, CircleShape)
+            .padding(horizontal = 10.dp, vertical = 3.dp).clearAndSetSemantics { contentDescription = verdict },
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(mark, style = Type.small.copy(fontWeight = FontWeight.Bold), color = ink)
@@ -291,7 +296,7 @@ fun OverflowMenu(vararg items: Pair<String, () -> Unit>, label: String = "옵션
     var open by state
     Box {
         IconAction(R.drawable.ic_more, label) { open = true }
-        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp), containerColor = palette.card) {
+        DropdownMenu(open, { open = false }, shape = RoundedCornerShape(20.dp), containerColor = palette.raised) {
             items.forEach { (label, action) ->
                 DropdownMenuItem({ Text(label, style = Type.item, color = palette.title) }, { open = false; action() }, contentPadding = PaddingValues(horizontal = 24.dp))
             }
@@ -311,8 +316,8 @@ fun ConfirmDialog(title: String, text: String, confirm: String, onDismiss: () ->
                 Text(title, Modifier.semantics { heading() }, style = Type.bar, color = palette.title)
                 Text(text, style = Type.body, color = palette.body)
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    BarButton(cancel, palette.title, palette.background, Modifier.weight(1f), onDismiss)
-                    BarButton(confirm, if (danger) palette.card else palette.onAccent, if (danger) palette.error else palette.accent, Modifier.weight(1f), onConfirm)
+                    BarButton(cancel, palette.title, palette.background, Modifier.weight(1f), onClick = onDismiss)
+                    BarButton(confirm, if (danger) palette.card else palette.onAccent, if (danger) palette.error else palette.accent, Modifier.weight(1f), onClick = onConfirm)
                 }
             }
         }

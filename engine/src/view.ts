@@ -127,7 +127,7 @@ const preview = (p: ViewPart): string =>
   p.aha.length && p.title !== "나라는 사람" ? join(sentences(p.aha)[0]) : PREVIEW[p.title]?.(p) ?? p.sections[0].title;
 
 const viewParts = (parts: Part[], minor: boolean): ViewPart[] => parts.map((p) => {
-  const part: ViewPart = { title: p.title, bridge: BRIDGE[p.title]?.[minor ? 1 : 0] ?? "", preview: "", previewVaries: false, aha: p.aha, ahaVaries: false, sections: p.sections.map(({ name, title, blocks }) => ({ name, title, blocks: blocks.flatMap(viewBlocks) })) };
+  const part: ViewPart = { title: p.title, bridge: BRIDGE[p.title]?.[minor ? 1 : 0] ?? "", preview: "", previewVaries: false, aha: p.aha, ahaVaries: false, sections: p.sections.map(({ name, title, blocks }) => ({ name: name.replace("앞으로를 위한", "앞으로의"), title, blocks: blocks.flatMap(viewBlocks) })) };
   part.preview = preview(part);
   if (!part.preview) throw new Error(`미리보기가 비었다: ${p.title}`);
   return part;

@@ -27,7 +27,8 @@ private class Cell(val text: String, val width: Float, val size: Float = 10.5f, 
 private class Sheet(private val footer: String) {
     val doc = PdfDocument()
     private var page: PdfDocument.Page? = null
-    private var number = 0
+    var number = 0
+        private set
     var y = MARGIN
     val canvas get() = page!!.canvas
 
@@ -77,11 +78,15 @@ private class Sheet(private val footer: String) {
 
     private fun draw(l: StaticLayout) {
         var line = 0
+        fun fits(from: Int) = (from until l.lineCount).takeWhile { y + l.getLineBottom(it) - l.getLineTop(from) <= BOTTOM }.size
         while (line < l.lineCount) {
-            if (y + l.getLineBottom(line) - l.getLineTop(line) > BOTTOM) newPage()
+            var n = fits(line)
+            // 한 줄만 쪽 끝이나 다음 쪽 처음에 떨어지지 않게 한다.
+            if (n < 2 && l.lineCount - line > n) { newPage(); n = fits(line) }
+            if (l.lineCount - line - n == 1 && n > 2) n--
             val from = line
             val top = l.getLineTop(from)
-            while (line < l.lineCount && y + l.getLineBottom(line) - top <= BOTTOM) line++
+            line += n
             val bottom = l.getLineBottom(line - 1)
             canvas.save()
             canvas.translate(MARGIN, y - top)
@@ -92,7 +97,7 @@ private class Sheet(private val footer: String) {
         }
     }
 
-    fun save(out: OutputStream) { finishPage(); doc.writeTo(out); doc.close() }
+    fun save(out: OutputStream?) { finishPage(); out?.let(doc::writeTo); doc.close() }
 }
 
 private const val VARIES = " (시각에 따라 달라요)"
@@ -102,7 +107,14 @@ private fun title(vararg words: String) = words.filter { it.isNotEmpty() }.joinT
 
 /** hide면 이름·생년월일·계산 근거를 뺀다. 그때 r은 이름 없이 다시 계산한 풀이여야 한다. */
 fun writePdf(r: Report, person: Person, hide: Boolean, out: OutputStream) {
-    val s = Sheet("따뜻한 사주 · ${r.asOf} 기준")
+    // 차례의 쪽 번호를 알려고 한 번 그려 본 뒤, 그 번호를 넣어 다시 그린다.
+    val pages = MutableList(r.parts.size) { 1 }
+    drawPdf(r, person, hide, pages).save(null)
+    drawPdf(r, person, hide, pages).save(out)
+}
+
+private fun drawPdf(r: Report, person: Person, hide: Boolean, pages: MutableList<Int>): Sheet {
+    val s = Sheet((if (hide) "" else "${person.name}님 · ") + "따뜻한 사주 · ${r.asOf} 기준")
     val center = Layout.Alignment.ALIGN_CENTER
     s.text(if (hide) "사주 풀이" else "${person.name}님의 사주 풀이", 13f, SUB, before = 12f, align = center)
     s.text(r.alias, 26f, ACCENT, true, 4f, align = center)
@@ -120,21 +132,25 @@ fun writePdf(r: Report, person: Person, hide: Boolean, out: OutputStream) {
         s.text(c.text.replace(Regex(" [^.]*'정보 수정'[^.]*\\."), "")) // 앱에서 누를 곳을 알리는 문장은 종이에 싣지 않는다.
         c.options.forEach { s.text("${it.label}: ${it.ganzhi}", before = 2f) }
     }
-    r.parts.forEach { p ->
+    subheading(s, "차례")
+    r.parts.indices.forEach { i -> s.row(Cell(r.partTitle(i), WIDTH - 40f), Cell("${pages[i]}쪽", 40f, color = SUB), before = 3f) }
+    r.parts.forEachIndexed { i, p ->
         // 짧은 부는 이어 붙이고, 쪽이 반 넘게 찼으면 새 쪽에서 시작한다.
         if (s.y > PAGE_H * 0.5f) s.newPage() else s.y += 30f
-        s.text(p.title, 20f, ACCENT, true, 0f)
+        pages[i] = s.number
+        s.text(r.partTitle(i), 20f, ACCENT, true, 0f)
         if (p.aha.isNotEmpty()) s.text(styled(p.aha + Span(mark(p.ahaVaries))), 12.5f, TITLE, before = 8f)
         p.sections.forEach { sec ->
             heading(s, sec.title + mark(sec.varies), if (sec.name == p.title) "" else sec.name)
-            sec.blocks.forEach { block(s, it) }
+            sec.blocks.forEach { block(s, it, r.bestTime) }
         }
+        if (p.bridge.isNotEmpty()) s.text(p.bridge, 12.5f, TITLE, before = 18f)
     }
     if (!hide) {
         heading(s, "계산 근거")
         (r.terms + r.basis).forEach { s.row(Cell(it.k, 112f, 9.5f, SUB), Cell(it.v + mark(it.varies), WIDTH - 112f, 9.5f)) }
     }
-    s.save(out)
+    return s
 }
 
 private fun heading(s: Sheet, title: String, over: String = "") {
@@ -145,7 +161,7 @@ private fun heading(s: Sheet, title: String, over: String = "") {
 
 private fun subheading(s: Sheet, title: String) = s.text(title, 11f, TITLE, true, 14f, keep = 60f)
 
-private fun block(s: Sheet, b: Block) {
+private fun block(s: Sheet, b: Block, bestTime: String) {
     when (b) {
         is Block.Paragraph -> {
             if (b.h.isNotEmpty()) subheading(s, b.h)
@@ -158,23 +174,23 @@ private fun block(s: Sheet, b: Block) {
         is Block.Decades -> b.items.forEach { d ->
             subheading(s, title(d.head.substringBefore(" · "), verdict(d.verdict), if (d.now) "지금" else "") + mark(d.varies))
             if (d.s.isNotEmpty()) s.text(styled(d.s), before = 3f)
-            s.text((listOf(d.ganzhi, d.basis) + d.head.split(" · ").drop(1)).joinToString(" · "), 9f, SUB, before = 2f)
+            s.text((listOf(d.ganzhi, d.basis) + d.head.split(" · ").drop(1)).joinToString(" · "), 10f, SUB, before = 2f)
         }
         is Block.Years -> {
             subheading(s, b.title)
             b.items.forEach { y ->
                 subheading(s, title(y.year, verdict(y.verdict), y.topic) + mark(y.varies))
                 s.text(y.todo, before = 3f)
-                if (y.`when`.isNotEmpty()) s.row(Cell("결정하기 좋은 때", 96f, color = SUB), Cell(y.`when`, WIDTH - 96f, color = ACCENT, bold = true), before = 3f)
+                if (y.`when`.isNotEmpty()) s.row(Cell(bestTime, 96f, color = SUB), Cell(y.`when`, WIDTH - 96f, color = ACCENT, bold = true), before = 3f)
                 if (y.watch.isNotEmpty()) s.row(Cell("살필 것", 96f, color = SUB), Cell(y.watch, WIDTH - 96f), before = 3f)
-                s.text(y.basis, 9f, SUB, before = 2f)
+                s.text(y.basis, 10f, SUB, before = 2f)
             }
         }
         is Block.Months -> {
             subheading(s, b.title)
             b.items.forEach { m ->
                 s.row(Cell(m.range, 118f, 10f), Cell(verdict(m.verdict), 54f, 10f, TITLE, true), Cell(m.say + mark(m.varies), WIDTH - 172f, 10f), before = 7f, keep = 14f)
-                s.row(Cell("", 172f), Cell("${m.ganzhi} · ${m.tenGod} · ${m.stage}", WIDTH - 172f, 8.5f, SUB), before = 1f)
+                s.row(Cell("", 172f), Cell("${m.ganzhi} · ${m.tenGod} · ${m.stage}", WIDTH - 172f, 9.5f, SUB), before = 1f)
             }
         }
     }
