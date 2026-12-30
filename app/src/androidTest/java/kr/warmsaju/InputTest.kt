@@ -135,7 +135,7 @@ class InputTest {
     @Test fun 시간대로_고르면_가운데_시각이_들어간다() {
         show()
         rule.onNodeWithText("오전 9:30").performScrollTo().performClick()
-        rule.onNodeWithText("두 시간 단위로 고르기 (자시, 축시…)").performScrollTo().performClick()
+        rule.onNodeWithText("대충만 알아요 (두 시간 단위)").performScrollTo().performClick()
         // 고르기 전에는 확인을 누를 수 없다. 정오로 들어가면 안 된다.
         rule.onNodeWithText("이 시각으로").assertIsNotEnabled()
         rule.onNodeWithText("미시 · 오후 1:30~오후 3:30").performScrollTo().performClick()
@@ -149,7 +149,7 @@ class InputTest {
     @Test fun 서머타임_날에는_그날_시계로_보이고_날짜를_바꿔도_고른_시를_지킨다() {
         show(samples[0].copy(year = 1988, month = 7, day = 15, longitude = null, place = null))
         rule.onNodeWithText("오전 9:30").performScrollTo().performClick()
-        rule.onNodeWithText("두 시간 단위로 고르기 (자시, 축시…)").performScrollTo().performClick()
+        rule.onNodeWithText("대충만 알아요 (두 시간 단위)").performScrollTo().performClick()
         rule.waitUntil(5000) { rule.onAllNodes(hasText("미시 · 오후 2:30~오후 4:30")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("미시 · 오후 2:30~오후 4:30").performScrollTo().performClick()
         rule.onNodeWithText("이 시각으로").performClick()

@@ -53,12 +53,12 @@ import kr.warmsaju.data.elementPlain
 
 /** 여덟 글자 표, 다섯 기운, 확인할 점. 전문 용어는 펼쳐야 나온다. */
 @Composable
-fun ChartCard(r: Report, onFold: () -> Unit) {
+fun ChartCard(r: Report, onEdit: () -> Unit, onFold: () -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     CardBox(Modifier.animateContentSize(tween(300, easing = OneEasing)), padding = PaddingValues(16.dp)) {
         Pillars(r.pillars, open)
         Elements(r.elements, r.pillars.any { it.unknown })
-        r.checks.forEach { CheckItem(it) }
+        r.checks.forEach { CheckItem(it, onEdit) }
         if (open) Column(Modifier.padding(top = 20.dp, start = 8.dp, end = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(
                 if (bigText()) "태어난 해부터 아래로 읽어요. 작은 글씨는 차례로 윗글자와 아랫글자가 '나'와 맺는 관계, 아랫글자에 숨은 글자(지장간), '나'의 힘이 자라고 쉬는 단계(12운성)예요."
@@ -171,7 +171,7 @@ private fun Elements(elements: List<ElementCount>, six: Boolean) {
 }
 
 @Composable
-private fun CheckItem(check: Check) {
+private fun CheckItem(check: Check, onEdit: () -> Unit) {
     var open by rememberSaveable(check.title) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(18.dp)).background(palette.background).clickable(role = Role.Button) { open = !open }.semantics { stateDescription = if (open) "펼쳐짐" else "접힘" }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -186,6 +186,7 @@ private fun CheckItem(check: Check) {
                     Text(o.ganzhi, style = Type.strong, color = palette.title)
                 }
             }
+            if (check.edit) SoftButton("태어난 시각 고치기", Modifier.padding(top = 4.dp), onEdit)
         }
     }
 }

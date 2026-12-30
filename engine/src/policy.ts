@@ -39,7 +39,7 @@ export function adapt(parts: Part[], r: SajuResult): { parts: Part[]; edits: Edi
   };
   const swapAll = (s: Span[], words: [string | RegExp, string][]) => words.reduce((acc, [from, to]) => replace(acc, from, to), s);
   const minor = isMinor(r);
-  const working = ["직장인", "자영업·사업", "프리랜서"].includes(r.input.situation?.work ?? "");
+  const working = ["직장인", "자영업·사업", "프리랜서", "구직 중"].includes(r.input.situation?.work ?? "");
   const senior = r.currentAge >= 65 && !working;
 
   // ── 모든 사람: 사실과 어긋난 문장 ──

@@ -36,7 +36,7 @@ fun HomeScreen(people: List<Person>, storeBroken: Boolean, onSendBroken: () -> U
             Text("따뜻한 사주", Modifier.semantics { heading() }, style = Type.hero, color = palette.title, textAlign = TextAlign.Center)
             if (people.isNotEmpty()) Text("저장한 사주 ${people.size}개", Modifier.padding(top = 6.dp), style = Type.label, color = palette.sub)
         },
-        bottom = { Box(Modifier.fillMaxWidth(), Alignment.Center) { FilledButton("사주 추가", onClick = onAdd) } },
+        bottom = { Box(Modifier.fillMaxWidth(), Alignment.Center) { FilledButton(if (people.isEmpty()) "내 사주 보기" else "사주 추가", onClick = onAdd) } },
     ) {
         if (storeBroken) item {
             CardBox {

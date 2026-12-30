@@ -79,7 +79,7 @@ test("2-3·3-4 한 사람에게 반대되는 말을 함께 하지 않는다", ()
 });
 
 // 안내문: 누구에게나 똑같아야 하는 말. 단정이나 조언은 여기에 넣지 않는다.
-const NOTICE = /점검 신호예요|의료 전문가와|한자와 작은 글씨|흐름이에요\.$|병을 정하지는|지금 이 순간'에 있어요|지금 걷는 #년이에요|가볍게 참고하세요|눈에 띄면 반가워|진단이 아니에요|칸마다 적었어요|무렵부터 바뀌어|#일쯤 시작돼요|건너뛰고|떠올리며 읽어|먼 시기라|아직 #년 남았어요|밖의 얼굴이에요|넣지 않았어요|결정하기 좋은 때|처음에 "|한 줄만 바꿔|세 줄로 접어|긴 이야기였죠/;
+const NOTICE = /점검 신호예요|의료 전문가와|한자로 적은 근거|흐름이에요\.$|병을 정하지는|지금 이 순간'에 있어요|지금 걷는 #년이에요|가볍게 참고하세요|눈에 띄면 반가워|진단이 아니에요|칸마다 적었어요|무렵부터 바뀌어|#일쯤 시작돼요|건너뛰고|떠올리며 읽어|먼 시기라|아직 #년 남았어요|밖의 얼굴이에요|넣지 않았어요|결정하기 좋은 때|처음에 "|한 줄만 바꿔|세 줄로 접어|긴 이야기였죠/;
 test("2-3 단정과 조언은 다섯에 하나 넘게 함께 받는 글이 늘지 않는다", () => {
   const texts = ADULTS.map(({ view: v }) => [v.habit, ...v.parts.filter((x) => x.title !== "풀이 근거").flatMap((x) => [x.bridge, join(x.aha), ...x.sections.flatMap((s) => s.blocks).flatMap((b) =>
     b.k === "p" ? [join(b.s)] : b.k === "decades" ? b.items.map((d) => join(d.s)) : b.k === "years" ? b.items.map((y) => y.todo) : b.k === "months" ? b.items.map((m) => m.say) : [])])]
@@ -177,9 +177,9 @@ test("6-6 해마다 같은 때는 표 위에서 한 번만 말한다", () => {
   let once = 0, each = 0;
   for (const { p, view } of ALL) {
     const b = years(view), when = b.items.map((y) => y.when);
-    if (b.note) {
+    if (b.note.includes("해마다")) {
       once++;
-      assert.match(b.note, /^해마다 \d+월 초부터 \d+월 초까지/, who(p));
+      assert.match(b.note, /(^|시작해요\. )해마다 \d+월 초부터 \d+월 초까지/, who(p));
       assert(when.every((w) => !w), who(p));
       if (b.items.some((y) => y.verdict === "조심" || y.verdict === "살핌")) assert.match(b.note, /꼭/);
     } else if (when.every(Boolean)) { each++; assert(new Set(when.map((w) => w.replace(/ \d+일/g, ""))).size > 1, `${who(p)} ${when}`); }

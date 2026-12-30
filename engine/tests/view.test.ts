@@ -37,9 +37,10 @@ const sourceTexts = (b: Block): string[] => {
     case "p": return join(b.s).split("\n");
     case "list": return b.items;
     case "cards": return b.items.flatMap((c) => [c.k, c.v]);
-    case "decades": return b.items.flatMap((d) => [d.head, d.basis, join(d.s)]);
-    case "years": return b.items.flatMap((y) => [y.topic, y.todo.replace("할 일 — ", ""), y.watch.replace("살필 것 — ", ""), y.basis.split(" · ").slice(0, -1).join(" · ")]);
-    case "months": return b.items.map((m) => m.ganzhi + m.tenGod + m.stage);
+    // 근거 줄은 '편재 · 양'을 '돈과 활동의 기운(편재) · 자라기 시작하는 때(양)'으로 풀어 적는다.
+    case "decades": return b.items.flatMap((d) => [...d.head.split(/ · |, /), ...d.basis.split(/ · | \/ /), join(d.s)]);
+    case "years": return b.items.flatMap((y) => [y.topic, y.todo.replace("할 일 — ", ""), y.watch.replace("살필 것 — ", ""), ...y.basis.split(/ · |\//).slice(0, -1)]);
+    case "months": return b.items.flatMap((m) => [m.ganzhi, m.tenGod, m.stage]);
   }
 };
 

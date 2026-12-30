@@ -35,7 +35,7 @@ fun drawShareImage(r: Report, person: Person, hide: Boolean): Bitmap {
     val alias = layout(r.alias, paint(96f, ACCENT, true), inner, 1.2f, center)
     val big = layout(if (r.wit.isEmpty()) twoLines(r.line) else halves(r.wit), paint(56f, TITLE, true), inner, 1.4f, center)
     val small = if (r.wit.isEmpty()) null else layout(twoLines(r.line), paint(38f, INK), inner, 1.5f, center)
-    val foot = layout("당신은 어떤 사람인가요? · 따뜻한 사주", paint(34f, SUB), inner, 1.4f, center)
+    val foot = layout("열 가지 가운데 ${if (hide) "나는" else "${person.name}님은"} '${r.alias}'. 너는?\n따뜻한 사주", paint(34f, SUB), inner, 1.4f, center)
     val chart = if (hide) 0f else 380f
     val parts = listOfNotNull(who to 8f, alias to 44f, big to 36f, small?.let { it to 0f })
     val total = parts.sumOf { (l, gap) -> (l.height + gap).toDouble() }.toFloat()

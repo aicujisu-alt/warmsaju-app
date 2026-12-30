@@ -11,7 +11,7 @@ import { adapt, ELEMENT_NAME, isMinor, STEM_ELEMENT, type Edit } from "./policy.
 import { toReport, type Block, type Card, type Decade, type MonthRow, type Part, type Report, type Span, type YearRow } from "./report.ts";
 import { join, lines, sentenceRanges, sentences, slice } from "./spans.ts";
 import { decision, habitOf, letterCount, tell } from "./story.ts";
-import { BRIDGE, BRIDGE_CHILD, BRIDGE_PLAIN, CHILD, CHILDLESS, FLIP, ING, ING_CHILD, NEED_NOTE, PAST, PAST_WITH } from "./story-text.ts";
+import { BRIDGE, BRIDGE_CHILD, BRIDGE_PLAIN, CHILD, CHILDLESS, FLIP, ING, ING_CHILD, NEED_NOTE, PAST, PAST_WITH, TERM_SAY } from "./story-text.ts";
 import { josa } from "../../../warmsaju/src/text.ts";
 import { toneAll } from "./tone.ts";
 
@@ -24,7 +24,7 @@ export type ViewBlock =
   | { k: "months"; title: string; items: (Omit<MonthRow, "month"> & { say: string; now: boolean } & Varies)[] };
 export type ViewSection = { name: string; title: string; blocks: ViewBlock[] } & Varies;
 export type ViewPart = { title: string; bridge: string; preview: string; previewVaries: boolean; aha: Span[]; ahaVaries: boolean; sections: ViewSection[] };
-export type Check = { title: string; text: string; options: { label: string; ganzhi: string }[] };
+export type Check = { title: string; text: string; options: { label: string; ganzhi: string }[]; edit?: true }; // edit는 태어난 시각을 고치는 버튼을 붙인다.
 
 type Input = SajuInput & { year: number; month: number; day: number };
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -97,20 +97,26 @@ function paragraphs(s: Span[]): { h: string; s: Span[] }[] {
 const label = (verdict: string) => ({ 유의: "살핌", 주의: "조심" })[verdict] ?? verdict;
 const longRange = (t: string) => t.replace(/(\d+)\/(\d+)/g, "$1월 $2일");
 
+// '편재 · 양' → '돈과 활동의 기운(편재) · 자라기 시작하는 때(양)'
+const easy = (basis: string) => basis.split(" · ").map((x) => x.split("/").map((t) => t.trim()).map((t) => (TERM_SAY[t] ? `${TERM_SAY[t]}(${t})` : t)).join(" / ")).join(" · ");
+
 function viewBlocks(b: Block): ViewBlock[] {
   switch (b.k) {
     case "p": return paragraphs(b.s).map((x) => ({ k: "p", ...x }));
     case "list": return b.items.map((t) => ({ k: "p", h: "", s: [{ t }] }));
     case "cards": return [b];
-    case "decades": return [{ k: "decades", items: b.items.map(({ age: _, ...d }) => ({ ...d, verdict: /[가-힣]/.test(d.verdict) ? label(d.verdict) : "" })) }]; // 어린 시절은 길흉을 매기지 않아 '—'이다.
+    case "decades": return [{ k: "decades", items: b.items.map(({ age: _, ...d }) => {
+      const [ages, from, ...signs] = d.head.split(/ · |, /);
+      return { ...d, head: `${ages} · ${from}`, basis: easy([d.basis, ...signs].join(" · ")), verdict: /[가-힣]/.test(d.verdict) ? label(d.verdict) : "" };
+    }) }]; // 어린 시절은 길흉을 매기지 않아 '—'이다.
     case "years": return [{ k: "years", title: b.title, note: "", items: b.items.map(({ name: _, ...y }) => {
       const m = /^할 일 — (.*?)(?: 결정하기 좋은 때 — (.*?)\.?)?$/.exec(y.todo);
       if (!m) throw new Error(`할 일의 꼴이 다르다: ${y.todo}`);
       const basis = y.basis.split(" · ");
-      return { ...y, todo: m[1], when: m[2] ?? "", watch: y.watch.replace(/^살필 것 — /, ""), basis: basis.slice(0, -1).join(" · "), verdict: label(basis.at(-1)!) };
+      return { ...y, todo: m[1], when: m[2] ?? "", watch: y.watch.replace(/^살필 것 — /, ""), basis: easy(basis.slice(0, -1).join(" · ")), verdict: label(basis.at(-1)!) };
     }) }];
     case "months": return [{ k: "months", title: b.title, items: b.items.map(({ month: _, ...m }, i) => {
-      return { ...m, verdict: label(m.verdict), range: longRange(m.range), say: m.say!, now: i === 0 };
+      return { ...m, tenGod: easy(m.tenGod), stage: easy(m.stage), verdict: label(m.verdict), range: longRange(m.range), say: m.say!, now: i === 0 };
     }) }];
   }
 }
@@ -258,7 +264,7 @@ function checks(base: Built, hours: Built[], need: [string, number][], now: Date
     const [a, b] = [needOf(r), needOf(other)].map((e) => ELEMENT_NAME[e]);
     return (a === b ? ` 꼭 필요한 기운은 어느 쪽이든 ${a} 기운이에요.` : ` 꼭 필요한 기운도 ${a}에서 ${b} 기운으로 바뀌어요.`)
       + (other.daeun.basis.direction !== r.daeun.basis.direction ? " 10년 흐름의 차례도 거꾸로 돼요." : "")
-      + ` 다른 쪽 풀이는 오른쪽 위 메뉴의 '정보 수정'에서 태어난 시각을 ${Math.abs(m)}분 ${m < 0 ? "이르게" : "늦게"} 바꾸면 볼 수 있어요.`;
+      + ` 다른 쪽 풀이는 태어난 시각을 ${Math.abs(m)}분 ${m < 0 ? "이르게" : "늦게"} 고치면 볼 수 있어요.`;
   };
   const compare = (keys: PillarKey[], m: number) => {
     for (const [d, label] of [[-m, "조금 이르면"], [m, "조금 늦으면"]] as const) {
@@ -293,13 +299,13 @@ function checks(base: Built, hours: Built[], need: [string, number][], now: Date
     if (term) out.push({
       title: "절기 경계에 태어났어요",
       text: `절기가 바뀌는 시각과 15분 안쪽이에요. 절기 시각은 계산법에 따라 몇 분씩 달라서 ${names(term.diff)}가 바뀔 수 있어요.${term.how}`,
-      options: term.options,
+      options: term.options, edit: true,
     });
     const hour = compare(["day", "hour"], 10);
     if (hour) out.push({
       title: "태어난 시각이 두 시의 경계에 있어요",
       text: `태어난 시각이 10분만 달라도 ${names(hour.diff)}가 바뀌어요.${hour.how}`,
-      options: hour.options,
+      options: hour.options, edit: true,
     });
   }
   for (const n of base.notices) {
@@ -328,7 +334,8 @@ function basis({ input, r }: Built, unknown: boolean, now: Date): Card[] {
     const standard = utc + lmt.standardLongitude * 4 * 60_000;
     const steps = [`${wall(fromMs(clock))}`];
     const dst = Math.round((clock - standard) / 60_000);
-    if (dst) steps.push(`서머타임 ${dst > 0 ? "−" : "+"}${Math.abs(dst)}분`);
+    // 우리나라 서머타임은 늘 한 시간이었다. 30분은 1954년과 1961년에 표준시를 옮긴 만큼이다.
+    if (dst) steps.push(`${Math.abs(dst) === 30 ? "표준시 변경" : "서머타임"} ${dst > 0 ? "−" : "+"}${Math.abs(dst)}분`);
     // 분에서 끊으면 '9:30 − 32분 = 8:57'처럼 어긋나 보인다. 초까지 적는다.
     const local = Math.round(lmt.offsetMinutes * 60);
     const second = Math.abs(local) % 60;
@@ -373,13 +380,16 @@ function pastRow(h: PastHighlight, q: { year: string; q: string }) {
     : { year: q.year, q: q.q, why: bank[kind][b.group] + (h.withDaeun ? PAST_WITH[kind] : ""), basis: `${h.seyunGanzhi} · ${note(b.group)} 쪽 기운` };
 }
 
-// 다섯 해의 좋은 때가 모두 같은 달이면 표 위에서 한 번만 말한다.
-function sameTimes(parts: ViewPart[], best: string, edits: Edit[]) {
-  for (const b of parts.flatMap((p) => p.sections).flatMap((s) => s.blocks)) if (b.k === "years") {
+// 다섯 해 표 위의 한마디: 사주의 한 해가 언제 시작하는지. 좋은 때가 해마다 같은 달이면 그것도 여기서 한 번만 말한다.
+function yearNotes(parts: ViewPart[], best: string, edits: Edit[]) {
+  for (const s of parts.flatMap((p) => p.sections)) for (const b of s.blocks) if (b.k === "years") {
+    // 11~1월에는 같은 장의 글이 이미 말한다.
+    if (!s.blocks.some((x) => x.k === "p" && join(x.s).includes("2월 4일쯤"))) b.note = "사주의 한 해는 2월 4일쯤 시작해요.";
     const months = b.items.map((y) => y.when.replace(/ \d+일/g, " 초").replace(/~/g, "부터 "));
     if (!months[0] || months.some((m) => m !== months[0])) continue;
-    b.note = `해마다 ${months[0].split(", ").map((m) => `${m}까지`).join(", ")}가 ${best}예요.` + (b.items.some((y) => /조심|살핌/.test(y.verdict)) ? " 조심이나 살핌인 해에도 꼭 정해야 할 일이 있으면 이때가 나아요." : "");
-    b.items.forEach((y) => { edits.push({ why: "해마다 같은 때", from: `결정하기 좋은 때 — ${y.when}`, to: b.note }); y.when = ""; });
+    const same = `해마다 ${months[0].split(", ").map((m) => `${m}까지`).join(", ")}가 ${best}예요.` + (b.items.some((y) => /조심|살핌/.test(y.verdict)) ? " 조심이나 살핌인 해에도 꼭 정해야 할 일이 있으면 이때가 나아요." : "");
+    b.note = `${b.note} ${same}`.trim();
+    b.items.forEach((y) => { edits.push({ why: "해마다 같은 때", from: `결정하기 좋은 때 — ${y.when}`, to: same }); y.when = ""; });
   }
 }
 
@@ -401,7 +411,7 @@ export function toView(input: Input, now: Date) {
   const nowLine = report.glance.find((g) => g.k === "지금")!.v.split(" · ").filter((x) => !x.startsWith("다음으로 결정하기"))
     .map((x) => (/^(올해는|\d{4}년은)/.test(x) && year && tieredVerdictLabel(year.fortune) === "유의" ? x.replace("조심할 흐름", "한 번 더 살필 흐름") : x));
   const best = minor ? "새로 시작하기 좋은 때" : "결정하기 좋은 때";
-  sameTimes(parts, best.replace("좋은", "편한"), edits);
+  yearNotes(parts, best.replace("좋은", "편한"), edits);
   const habit = habitOf(r, unknown), letters = letterCount(r, unknown), need1 = needOf(r);
   const then = good?.then?.replace(`${(good.now ? base.r.reference.now : good.range).slice(0, 4)}년 `, "");
   // 지키는 해에는 좋은 때보다 할 일을 먼저 말한다.

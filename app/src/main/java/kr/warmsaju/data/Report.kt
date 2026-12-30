@@ -79,7 +79,7 @@ data class ElementCount(val name: String, val count: Int)
 data class CheckOption(val label: String, val ganzhi: String)
 
 @Serializable
-data class Check(val title: String, val text: String, val options: List<CheckOption>)
+data class Check(val title: String, val text: String, val options: List<CheckOption>, val edit: Boolean = false)
 
 @Serializable
 data class PastQuestion(val year: String, val q: String, val why: String, val basis: String, val varies: Boolean = false) {
@@ -102,6 +102,13 @@ data class Report(
     val parts: List<Part>, val closing: String, val wit: String,
 ) {
     val nowNote get() = if (now.any { it.contains("조심할") || it.contains("살필") }) "나쁜 일이 정해졌다는 뜻이 아니라, 한 번 더 살펴보라는 신호예요." else ""
+
+    /** 요약에서 태어난 시각에 따라 달라지는 곳. 표시가 셋 이상이면 하나하나 붙이지 않고 한 줄로 모은다. */
+    val variesSpots: List<String> get() {
+        val marks = listOf("별명 아래 한 줄" to lineVaries, "첫 이야기" to parts[0].ahaVaries, "지금 흐름" to nowVaries, "꼭 필요한 기운" to needVaries) +
+            past.map { "지나온 해" to it.varies } + parts.map { "차례의 한 줄 소개" to it.previewVaries }
+        return marks.filter { it.second }.map { it.first }.let { if (it.size < 3) emptyList() else it.distinct() }
+    }
 
     // 마지막 '풀이 근거'는 부록이라 차례에서 세지 않는다.
     val chapters get() = parts.size - 1

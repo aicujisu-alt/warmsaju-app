@@ -236,7 +236,9 @@ fun InputScreen(id: String, original: Person?, engine: SajuEngine, places: List<
                     KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Done), label = "성명", wrong = tried && nameError != null)
             }
         }
-        item { Field("성별", genderError.takeIf { tried }, first == 1) { Choice(listOf("여" to "여성", "남" to "남성"), gender) { gender = it } } }
+        item { Field("성별", genderError.takeIf { tried }, first == 1) { Choice(listOf("여" to "여성", "남" to "남성"), gender) { gender = it }
+            Text("10년 흐름의 차례를 정할 때 써요.", Modifier.padding(top = 8.dp), style = Type.small, color = palette.sub)
+        } }
         item {
             Field("생년월일", birthShown, first == 2) {
                 Choice(listOf("양력" to "양력", "음력" to "음력"), if (lunar) "음력" else "양력") { lunar = it == "음력" }
@@ -277,7 +279,7 @@ fun InputScreen(id: String, original: Person?, engine: SajuEngine, places: List<
                 // 예전에는 이혼과 사별이 한 칸이었다. 그렇게 저장한 사람에게는 다시 고를 때까지 그 칸을 남긴다.
                 Chips("결혼", listOf("미혼", "기혼", "이혼", "사별") + listOfNotNull("이혼·사별".takeIf { original?.marital == it }), marital) { marital = it }
                 Chips("자녀", listOf("있음", "없음"), children) { children = it }
-                Chips("하는 일", listOf("직장인", "자영업·사업", "프리랜서", "학생", "전업주부", "은퇴·쉬는 중"), work) { work = it }
+                Chips("하는 일", listOf("직장인", "자영업·사업", "프리랜서", "학생", "구직 중", "전업주부", "은퇴·쉬는 중"), work) { work = it }
             }
         }
     }
@@ -410,7 +412,7 @@ private fun TimeSheet(time: Int?, hours: List<BirthHour>, onDismiss: () -> Unit,
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("태어난 시각", Modifier.semantics { heading() }, style = Type.bar, color = palette.title)
                 if (!low) Text(if (byRange) "들은 시간대를 고르면 그 가운데 시각으로 넣어요. 서머타임이 있던 날은 그날 시계에 맞춰 늦춰 적었어요." else "출생 기록에 적힌 시계 시각 그대로 골라 주세요.", Modifier.padding(top = 4.dp), style = Type.small, color = palette.sub, textAlign = TextAlign.Center)
-                TextAction(if (byRange) "시계 시각으로 고르기" else "두 시간 단위로 고르기 (자시, 축시…)") { byRange = !byRange }
+                TextAction(if (byRange) "시계 시각으로 고르기" else "대충만 알아요 (두 시간 단위)") { byRange = !byRange }
                 if (byRange) Column(Modifier.padding(vertical = 8.dp).selectableGroup()) {
                     hours.forEach { (name, from, to, at) ->
                         val on = picked && at == h * 60 + m

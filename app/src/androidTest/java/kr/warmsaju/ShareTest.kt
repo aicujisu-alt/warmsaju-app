@@ -66,7 +66,7 @@ class ShareTest {
         is JsonArray -> if (isNotEmpty() && all { it is JsonObject && "t" in it }) listOf(joinToString("") { it.jsonObject.getValue("t").jsonPrimitive.content }) else flatMap { it.strings() }
         is JsonObject -> if (this["unknown"] == JsonPrimitive(true)) emptyList()
             else filter { (k, v) -> k != "key" && k != "me" && k != "cal" && !(k == "k" && v.jsonPrimitive.content in setOf("p", "cards", "decades", "years", "months")) }.values.flatMap { it.strings() }
-        is JsonPrimitive -> if (isString) content.replace(Regex(" [^.]*'정보 수정'[^.]*\\."), "").split(" · ") else emptyList()
+        is JsonPrimitive -> if (isString) content.replace(Regex(" [^.]*('정보 수정'|다른 쪽 풀이는)[^.]*\\."), "").split(" · ") else emptyList()
     }
 
     private fun missing(r: Report, text: String) = Json.encodeToJsonElement(Report.serializer(), r).strings().filter { squash(it) !in text }

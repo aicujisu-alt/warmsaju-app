@@ -46,6 +46,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kr.warmsaju.R
 import kr.warmsaju.ReportState
+import kr.warmsaju.data.Block
 import kr.warmsaju.data.Part
 import kr.warmsaju.data.PastQuestion
 import kr.warmsaju.data.Person
@@ -63,15 +64,19 @@ fun SummaryScreen(
     val r = (state as? ReportState.Ready)?.report
     // 풀이가 나온 뒤에 목록 상태를 되살린다. 만드는 동안의 짧은 목록에 맞추면 보던 자리를 잃는다.
     val list = if (r == null) rememberLazyListState() else key("ready") { rememberLazyListState() }
+    // 표시가 여럿이면 머리말에 한 번만 적는다.
+    val spots = r?.variesSpots.orEmpty()
+    val each = spots.isEmpty()
     OneScreen(
-        title = "${person.name}님", onBack = onBack, listState = list,
+        title = "${person.name}님", onBack = onBack, listState = list, hideBottomOnScroll = true,
         actions = { OverflowMenu("정보 수정" to onEdit, "삭제" to { deleting = true }, label = "${person.name}님 옵션") },
         header = r?.let {
             {
                 Text("${person.name}님은", style = Type.item, color = palette.sub)
                 Text(r.alias, Modifier.padding(vertical = 4.dp).semantics { heading() }, style = Type.hero, color = palette.accent, textAlign = TextAlign.Center)
                 Text(r.line.replaceFirst(", ", ",\n"), style = Type.opening.copy(lineBreak = LineBreak.Heading), color = palette.title, textAlign = TextAlign.Center)
-                if (r.lineVaries) VariesTag(Modifier.padding(top = 10.dp))
+                if (each && r.lineVaries) VariesTag(Modifier.padding(top = 10.dp))
+                if (!each) Text("태어난 시각에 따라 달라지는 곳: ${spots.joinToString(", ")}", Modifier.padding(top = 10.dp), style = Type.small, color = palette.sub, textAlign = TextAlign.Center)
             }
         },
         bottom = r?.let {
@@ -90,31 +95,31 @@ fun SummaryScreen(
         item {
             CardBox {
                 Rich(r.parts[0].aha)
-                if (r.parts[0].ahaVaries) VariesTag(Modifier.padding(top = 10.dp))
+                if (each && r.parts[0].ahaVaries) VariesTag(Modifier.padding(top = 10.dp))
             }
         }
-        item { Bridge("이 이야기는 아래 ${if (r.pillars.any { it.unknown }) "여섯" else "여덟"} 글자에서 나왔어요") }
-        // 접으면 카드가 짧아져 엉뚱한 곳이 보인다. 표가 있던 자리로 돌아온다.
-        item { ChartCard(r) { scope.launch { list.scrollToItem(if (r.notice.isEmpty()) 2 else 3) } } }
-        item { Bridge("그래서 지금은 이런 때예요") }
-        item { NowCard(r) }
+        item { Bridge("지금은 이런 때예요") }
+        item { NowCard(r, each) }
         if (r.past.isNotEmpty()) {
             item { Bridge("지나온 해에도 그랬는지 볼까요?") }
-            item { PastCard(r.past, person.answers, onAnswer, onEdit) }
+            item { PastCard(r.past, each, person.answers, onAnswer, onEdit) }
         }
+        item { Bridge("이 이야기는 아래 ${if (r.pillars.any { it.unknown }) "여섯" else "여덟"} 글자에서 나왔어요") }
+        // 접으면 카드가 짧아져 엉뚱한 곳이 보인다. 표가 있던 자리로 돌아온다. 앞에는 머리말, 첫 이야기, 지금 이야기(두 줄)가 있다.
+        item { ChartCard(r, onEdit) { scope.launch { list.scrollToItem(4 + (if (r.notice.isEmpty()) 0 else 1) + if (r.past.isEmpty()) 0 else 2) } } }
         item { Bridge("이제 하나씩 읽어 볼까요?") }
         item {
             CardBox(padding = PaddingValues(vertical = 8.dp)) {
                 r.parts.forEachIndexed { i, p ->
                     if (i > 0) Box(Modifier.padding(horizontal = 24.dp)) { Divider() }
-                    PartRow(r.partTitle(i), p, i in person.seen) { onRead(i) }
+                    PartRow(r.partTitle(i), p, each, i in person.seen) { onRead(i) }
                 }
             }
         }
         item {
             Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(r.closing, style = Type.opening, color = palette.title, textAlign = TextAlign.Center)
-                Text("${r.asOf} 기준 풀이", style = Type.small, color = palette.sub)
+                Text("${r.asOf} 기준 풀이\n사주는 오래된 해석 방식이고, 과학으로 확인된 예측은 아니에요.", style = Type.small, color = palette.sub, textAlign = TextAlign.Center)
             }
         }
     }
@@ -123,7 +128,7 @@ fun SummaryScreen(
 }
 
 @Composable
-private fun PartRow(title: String, p: Part, seen: Boolean, onClick: () -> Unit) {
+private fun PartRow(title: String, p: Part, tag: Boolean, seen: Boolean, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 72.dp).padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -133,7 +138,7 @@ private fun PartRow(title: String, p: Part, seen: Boolean, onClick: () -> Unit) 
             Text(p.preview, style = Type.item, color = palette.title)
             // 장이 많은 부는 무엇이 들어 있는지도 알린다.
             if (p.sections.size >= 4) Text(p.sections.joinToString(" · ") { it.name }, style = Type.small, color = palette.sub)
-            if (p.previewVaries) VariesTag(Modifier.padding(top = 4.dp))
+            if (tag && p.previewVaries) VariesTag(Modifier.padding(top = 4.dp))
         }
         Icon(painterResource(R.drawable.ic_next), null, Modifier.padding(start = 12.dp).size(16.dp), tint = palette.sub)
     }
@@ -159,26 +164,32 @@ fun FailedCard(onRetry: () -> Unit) {
 }
 
 @Composable
-private fun NowCard(r: Report) {
+private fun NowCard(r: Report, tag: Boolean) {
     val context = LocalContext.current
     var noCalendar by remember { mutableStateOf(false) }
     CardBox {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             r.now.forEach { Text("· $it", style = Type.item, color = palette.body) }
             if (r.nowNote.isNotEmpty()) Text(r.nowNote, Modifier.offset(y = (-6).dp), style = Type.small, color = palette.sub)
+            val months = r.parts.flatMap { it.sections }.flatMap { it.blocks }.filterIsInstance<Block.Months>().flatMap { it.items }
+            if (months.any { it.verdict.isNotEmpty() }) {
+                Text("앞으로 12개월", style = Type.label, color = palette.sub)
+                FlowBars(monthBars(months))
+                if (months.any { it.verdict.isEmpty() }) Text("빈칸은 태어난 시각을 알아야 말할 수 있는 달이에요.", style = Type.small, color = palette.sub)
+            }
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.accentSoft).padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = if (r.cal == null) 16.dp else 4.dp)) {
                 Text(r.next.replace("월 ", "월\u00A0"), style = Type.strong, color = palette.accent)
                 // 글자만 있는 버튼이라 안쪽 여백만큼 당겨 위 글과 왼쪽을 맞춘다.
                 r.cal?.let { cal -> Box(Modifier.offset(x = (-12).dp)) { TextAction("달력에 담기") { noCalendar = !openCalendar(context, cal, r.asOf) } } }
             }
             if (noCalendar) Text("달력 앱을 찾지 못했어요.", style = Type.small, color = palette.sub)
-            if (r.nowVaries) VariesTag()
+            if (tag && r.nowVaries) VariesTag()
             Divider()
             Text(if (r.minor) "아이에게 꼭 필요한 기운" else "나에게 꼭 필요한 기운", style = Type.label, color = palette.sub)
             Text(r.need, style = Type.strong, color = palette.title)
             if (r.needWhy.isNotEmpty()) Text(r.needWhy, Modifier.offset(y = (-6).dp), style = Type.small, color = palette.sub)
             Text(r.habit, style = Type.item, color = palette.body)
-            if (r.needVaries) VariesTag()
+            if (tag && r.needVaries) VariesTag()
         }
     }
 }
@@ -186,7 +197,7 @@ private fun NowCard(r: Report) {
 /** 지나온 해 맞춰 보기. 근거는 답한 뒤에 보인다 — 먼저 보이면 답을 이끈다. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PastCard(past: List<PastQuestion>, answers: Map<String, Boolean>, onAnswer: (String, Boolean?) -> Unit, onEdit: () -> Unit) {
+private fun PastCard(past: List<PastQuestion>, tag: Boolean, answers: Map<String, Boolean>, onAnswer: (String, Boolean?) -> Unit, onEdit: () -> Unit) {
     var at by rememberSaveable { mutableIntStateOf(past.indexOfFirst { it.key !in answers }.coerceAtLeast(0)) }
     val q = past[at.coerceIn(past.indices)]
     val given = answers[q.key]
@@ -202,7 +213,7 @@ private fun PastCard(past: List<PastQuestion>, answers: Map<String, Boolean>, on
             Text(if (given) "'맞아요'라고 답하셨어요." else "'아니에요'라고 답하셨어요. 그럴 수 있어요. 여쭤본 까닭은 이래요.", style = Type.strong, color = palette.title)
             Text(q.why, Modifier.padding(top = 4.dp), style = Type.item, color = palette.body)
             Text(q.basis, Modifier.padding(top = 4.dp), style = Type.small, color = palette.sub)
-            if (q.varies) VariesTag(Modifier.padding(top = 8.dp))
+            if (tag && q.varies) VariesTag(Modifier.padding(top = 8.dp))
         }
         if (all.size >= 2 && all.none { it }) {
             Text("지나온 해와는 잘 맞지 않네요. 태어난 시각과 양력·음력을 확인해 보세요. 입력이 맞다면 이 풀이는 가볍게만 봐 주세요.", Modifier.padding(top = 16.dp), style = Type.item, color = palette.title)

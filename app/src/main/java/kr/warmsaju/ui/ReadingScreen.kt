@@ -73,6 +73,7 @@ fun ReadingScreen(name: String, report: Report, index: Int, onBack: () -> Unit, 
     val current by remember(starts) {
         derivedStateOf { list.layoutInfo.visibleItemsInfo.firstOrNull { it.offset + it.size > chips * 2 }?.let { top -> starts.indexOfLast { it <= top.index } } ?: -1 }
     }
+    var hanja by rememberSaveable { mutableStateOf(false) } // 한 곳에서 열면 이 부의 표가 모두 근거를 보인다.
     fun go(i: Int) { scope.launch { list.animateScrollToItem(starts[i], -chips) } }
     OneScreen(
         title = part.title, onBack = onBack, subtitle = if (jump && current >= 0) "${report.partNumber(index)} · ${sections[current].first.name}" else "${name}님 · ${report.partNumber(index)}", hideBottomOnScroll = true, listState = list,
@@ -113,7 +114,7 @@ fun ReadingScreen(name: String, report: Report, index: Int, onBack: () -> Unit, 
             }
             // 옛 표시는 이름만 늘어놓고, 궁금한 것만 펼쳐 읽는다.
             val signs = s.name == "옛 책에 나오는 표시"
-            (if (signs) groups.take(1) else groups).forEach { g -> item { BlockGroup(g, report.minor) } }
+            (if (signs) groups.take(1) else groups).forEach { g -> item { BlockGroup(g, report.minor, hanja) { hanja = !hanja } } }
             if (signs && groups.size > 1) item { CardBox(padding = PaddingValues(vertical = 12.dp)) { groups.drop(1).forEach { SignItem(it.filterIsInstance<Block.Paragraph>()) } } }
         }
         if (part.title == "운을 여는 습관") item { Text("왜 이 기운인지는 맨 뒤 부록 '풀이 근거'에 있어요.", Modifier.padding(horizontal = 24.dp, vertical = 12.dp), style = Type.item, color = palette.sub) }
@@ -138,7 +139,7 @@ internal fun groups(blocks: List<Block>): List<List<Block>> = blocks.fold(mutabl
 }
 
 @Composable
-private fun BlockGroup(group: List<Block>, minor: Boolean) {
+private fun BlockGroup(group: List<Block>, minor: Boolean, hanja: Boolean, onHanja: () -> Unit) {
     when (val b = group.first()) {
         is Block.Paragraph -> CardBox {
             group.forEachIndexed { i, p -> ParagraphItem(p as Block.Paragraph, i == 0) }
@@ -147,18 +148,23 @@ private fun BlockGroup(group: List<Block>, minor: Boolean) {
             if (b.title.isNotEmpty()) Text(b.title, Modifier.padding(bottom = 8.dp).semantics { heading() }, style = Type.strong, color = palette.title)
             b.items.forEachIndexed { i, c -> if (i > 0) Divider(); CardRow(c) }
         }
-        is Block.Decades -> CardBox(padding = PaddingValues(12.dp)) { DecadeList(b.items) }
+        is Block.Decades -> CardBox(padding = PaddingValues(12.dp)) { DecadeList(b.items, hanja, onHanja) }
         is Block.Years -> CardBox(padding = PaddingValues(vertical = 12.dp)) {
             Text(b.title, Modifier.padding(horizontal = 24.dp, vertical = 10.dp).semantics { heading() }, style = Type.strong, color = palette.title)
             if (b.note.isNotEmpty()) Text(b.note, Modifier.padding(horizontal = 24.dp).padding(bottom = 10.dp), style = Type.item, color = palette.body)
-            b.items.forEachIndexed { i, y -> YearItem(y, i == 0, minor) }
+            HanjaRow(hanja, onHanja)
+            b.items.forEachIndexed { i, y -> YearItem(y, i == 0, minor, hanja) }
         }
         is Block.Months -> CardBox(padding = PaddingValues(12.dp)) {
             Text(b.title, Modifier.padding(horizontal = 12.dp, vertical = 10.dp).semantics { heading() }, style = Type.strong, color = palette.title)
-            b.items.forEach { MonthItem(it) }
+            HanjaRow(hanja, onHanja)
+            b.items.forEach { MonthItem(it, hanja) }
         }
     }
 }
+
+@Composable
+private fun HanjaRow(open: Boolean, onClick: () -> Unit) = ExpandRow(if (open) "한자 근거 접기" else "한자 근거 보기", open, onClick)
 
 @Composable
 private fun SignItem(sign: List<Block.Paragraph>) {
@@ -196,11 +202,16 @@ private fun CardRow(c: Pair2) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DecadeList(items: List<Decade>) {
+private fun DecadeList(items: List<Decade>, hanja: Boolean, onHanja: () -> Unit) {
     val current = items.indexOfFirst { it.now }
+    var old by rememberSaveable { mutableStateOf(false) }
     Text("○ 순조  – 무난  △ 살핌  ! 조심\n살핌과 조심은 나쁜 일이 정해졌다는 뜻이 아니라, 한 번 더 살펴보라는 표시예요.", Modifier.padding(12.dp), style = Type.small, color = palette.sub)
+    FlowBars(decadeBars(items), Modifier.padding(horizontal = 12.dp))
+    HanjaRow(hanja, onHanja)
+    if (current > 0) ExpandRow(if (old) "지나온 10년 접기" else "지나온 10년 ${current}개 보기", old) { old = !old }
     items.forEachIndexed { i, d ->
         val past = i < current
+        if (past && !old) return@forEachIndexed
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if (d.now) palette.accentSoft else palette.card).padding(12.dp).semantics(mergeDescendants = true) {},
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -214,14 +225,14 @@ private fun DecadeList(items: List<Decade>) {
                 if (d.varies) VariesTag()
             }
             if (d.s.isNotEmpty()) Rich(d.s, color = if (past) palette.sub else palette.body)
-            Text((listOf(d.ganzhi, d.basis) + head.drop(2)).joinToString(" · "), style = Type.small, color = palette.sub)
+            if (hanja) Text("${d.ganzhi} · ${d.basis}", style = Type.small, color = palette.sub)
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun YearItem(y: YearRow, first: Boolean, minor: Boolean) {
+private fun YearItem(y: YearRow, first: Boolean, minor: Boolean, hanja: Boolean) {
     var open by rememberSaveable(y.year) { mutableStateOf(first) }
     Column(
         Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.semantics { stateDescription = if (open) "펼쳐짐" else "접힘" }.animateContentSize(tween(300, easing = OneEasing)).heightIn(min = 64.dp).padding(horizontal = 24.dp, vertical = 12.dp),
@@ -239,14 +250,14 @@ private fun YearItem(y: YearRow, first: Boolean, minor: Boolean) {
             Text(y.todo, style = Type.body, color = palette.body)
             if (y.`when`.isNotEmpty()) Text("${y.timeLabel(minor)} · ${y.`when`}", style = Type.strong, color = palette.accent)
             if (y.watch.isNotEmpty()) Text("살필 것 · ${y.watch}", style = Type.item, color = palette.body)
-            Text(y.basis, style = Type.small, color = palette.sub)
+            if (hanja) Text(y.basis, style = Type.small, color = palette.sub)
         }
         if (y.varies) VariesTag()
     }
 }
 
 @Composable
-private fun MonthItem(m: MonthRow) {
+private fun MonthItem(m: MonthRow, hanja: Boolean) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if (m.now) palette.accentSoft else palette.card).padding(horizontal = 12.dp, vertical = 10.dp).semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
@@ -254,7 +265,7 @@ private fun MonthItem(m: MonthRow) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(m.range + if (m.now) " · 지금" else "", style = Type.label, color = palette.title)
             Text(m.say, style = Type.item, color = palette.body)
-            Text("${m.ganzhi} · ${m.tenGod} · ${m.stage}", style = Type.small, color = palette.sub)
+            if (hanja) Text("${m.ganzhi} · ${m.tenGod} · ${m.stage}", style = Type.small, color = palette.sub)
             if (m.varies) VariesTag()
         }
         if (m.verdict.isNotEmpty()) VerdictTag(m.verdict)

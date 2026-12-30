@@ -75,7 +75,7 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
   const scenes = (s: Span[], child: boolean): Span[] => {
     const bank = child ? T.SCENE_CHILD : T.SCENE;
     const say = (el: string, good: boolean, size: 0 | 1 | 2) => bank[good ? "good" : "bad"][roleOf(me, el)][size];
-    const place = (first: string) => (child ? T.PLACE_CHILD : resting ? T.PLACE_RESTING : T.PLACE)[first];
+    const place = (first: string) => (child ? T.PLACE_CHILD : resting || work === "구직 중" ? T.PLACE_RESTING : T.PLACE)[first];
     let out = replace(s, /(겉으로 드러난|바탕에 깔린) [가-힣]+\((.)\) 기운이 이 사주(를 돕는 쪽이라 힘이 됩니다|가 꺼리는 쪽이라 부담이 됩니다)/g,
       (_, pos, el, how) => say(el, how[0] === "를", pos[0] === "겉" ? 0 : 1));
     out = replace(out, /들어오는 흐름이 사주의 [^.]*? 한 덩어리로 묶여 [가-힣]+\((.)\) 기운이 크게 불어납니다 — 이 사주(를 돕는 쪽이라 힘이 큽니다|가 꺼리는 쪽이라 부담이 큽니다)/g,
@@ -212,7 +212,7 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
     const kin = sec.no === 4 ? /^(부모|형제|자녀)(·동료)? — /.exec(join(s0)) : null;
     let s = kin ? change("가족 글", s0, (x) => {
       const palace = /자녀 자리\(.*$/.exec(join(x));
-      return each([{ t: kin[1] + (kin[2] ?? ""), b: true }, { t: ` — ${family(kin[1] as "부모")}${palace ? ` ${palace[0]}` : ""}` }], resting || work === "학생" ? T.FAMILY_REST : []);
+      return each([{ t: kin[1] + (kin[2] ?? ""), b: true }, { t: ` — ${family(kin[1] as "부모")}${palace ? ` ${palace[0]}` : ""}` }], resting || work === "학생" || work === "구직 중" ? T.FAMILY_REST : []);
     }) : s0;
     s = change("앱에 맞춘 말", s, (x) => each(x, T.PLAIN));
     const all = join(s);
@@ -437,6 +437,12 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
   }, replace(s, /(살)\([一-龥]+\)/g, "$1"));
   };
 
+  const seek = (s: Span[]) => (work === "구직 중" ? change("처지에 맞춘 말", s, (x) => each(x, T.SEEKING)) : s), seekText = (t: string) => join(seek([{ t }]));
+  const seekIn = (b: Block): Block => b.k === "p" ? { ...b, s: seek(b.s) }
+    : b.k === "decades" ? { ...b, items: b.items.map((d) => ({ ...d, s: seek(d.s) })) }
+    : b.k === "years" ? { ...b, items: b.items.map((y) => ({ ...y, todo: seekText(y.todo), watch: seekText(y.watch) })) }
+    : b.k === "months" ? { ...b, items: b.items.map((m) => ({ ...m, say: seekText(m.say!) })) } : b;
+
   let samjaeNote = "", lastLife = "";
   const current = decades.find(isNow), nowChild = minor && current ? T.NOW_CHILD[TEN_GROUP[current.branchTenGod] ?? "비겁"] : "";
   const told = parts.map((part, i): Part => {
@@ -449,7 +455,7 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
     if (i === 0 && !minor) aha = change("앱에 맞춘 말", aha, (x) => each(x, T.FLIP_WORDS));
     if (i === 0 && elder && T.TURN_SENIOR[core.group + core.strength]) aha = change("처지에 맞춘 말", aha, (x) => replace(x, core.flip, T.TURN_SENIOR[core.group + core.strength]));
     if (i === 0 && minor && join(part.aha)) edits.push({ why: "19세 미만", from: join(part.aha), to: join(aha) });
-    return { ...part, aha, sections: part.sections.map(section).filter((x): x is Section => !!x) };
+    return { ...part, aha: seek(aha), sections: part.sections.map(section).filter((x): x is Section => !!x).map((x) => ({ ...x, blocks: x.blocks.map(seekIn) })) };
   });
 
   // 마무리는 부록 앞에 따로 세우고, 참고 자료라는 안내는 맨 끝에 둔다.

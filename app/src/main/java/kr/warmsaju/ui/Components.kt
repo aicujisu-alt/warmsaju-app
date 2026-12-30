@@ -120,7 +120,7 @@ fun OneScreen(
     val collapsed by remember(header == null) {
         derivedStateOf { header == null || listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > (listState.layoutInfo.visibleItemsInfo.firstOrNull()?.size ?: 0) * 0.6f }
     }
-    val bottomVisible by remember(hideBottomOnScroll) { derivedStateOf { !hideBottomOnScroll || !scrollingDown || !listState.canScrollForward } }
+    val bottomVisible by remember(hideBottomOnScroll, listState) { derivedStateOf { !hideBottomOnScroll || !scrollingDown || !listState.canScrollForward } }
     val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0

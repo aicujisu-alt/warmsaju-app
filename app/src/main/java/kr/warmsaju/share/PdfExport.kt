@@ -134,7 +134,7 @@ private fun drawPdf(r: Report, person: Person, hide: Boolean, pages: MutableList
     s.text("꼭 필요한 기운: ${r.need}. " + listOf(r.needWhy, r.habit).filter { it.isNotEmpty() }.joinToString(" ") + mark(r.needVaries))
     r.checks.filter { !hide || it.options.isEmpty() }.forEach { c ->
         subheading(s, "확인할 점 · ${c.title}")
-        s.text(c.text.replace(Regex(" [^.]*'정보 수정'[^.]*\\."), "")) // 앱에서 누를 곳을 알리는 문장은 종이에 싣지 않는다.
+        s.text(c.text.replace(Regex(" [^.]*('정보 수정'|다른 쪽 풀이는)[^.]*\\."), "")) // 앱에서 누를 곳을 알리는 문장은 종이에 싣지 않는다.
         c.options.forEach { s.text("${it.label}: ${it.ganzhi}", before = 2f) }
     }
     if (r.past.isNotEmpty()) heading(s, "지나온 해에도 그랬는지 볼까요?")
@@ -217,7 +217,7 @@ private fun block(s: Sheet, b: Block, minor: Boolean) {
         is Block.Decades -> b.items.forEach { d ->
             subheading(s, title(d.head.substringBefore(" · "), verdict(d.verdict), if (d.now) "지금" else "") + mark(d.varies))
             if (d.s.isNotEmpty()) s.text(styled(d.s), before = 3f)
-            s.text((listOf(d.ganzhi, d.basis) + d.head.split(" · ").drop(1)).joinToString(" · "), 10f, SUB, before = 2f)
+            s.text("${d.head.substringAfter(" · ")} · ${d.ganzhi} · ${d.basis}", 10f, SUB, before = 2f)
         }
         is Block.Years -> {
             subheading(s, b.title)
