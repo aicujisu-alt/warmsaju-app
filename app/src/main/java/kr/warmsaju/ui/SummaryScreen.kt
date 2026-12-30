@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -49,6 +50,7 @@ import kr.warmsaju.data.Part
 import kr.warmsaju.data.PastQuestion
 import kr.warmsaju.data.Person
 import kr.warmsaju.data.Report
+import kr.warmsaju.share.openCalendar
 
 @Composable
 fun SummaryScreen(
@@ -158,15 +160,23 @@ fun FailedCard(onRetry: () -> Unit) {
 
 @Composable
 private fun NowCard(r: Report) {
+    val context = LocalContext.current
+    var noCalendar by remember { mutableStateOf(false) }
     CardBox {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             r.now.forEach { Text("· $it", style = Type.item, color = palette.body) }
             if (r.nowNote.isNotEmpty()) Text(r.nowNote, Modifier.offset(y = (-6).dp), style = Type.small, color = palette.sub)
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.accentSoft).padding(16.dp)) { Text(r.next.replace("월 ", "월\u00A0"), style = Type.strong, color = palette.accent) }
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.accentSoft).padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = if (r.cal == null) 16.dp else 4.dp)) {
+                Text(r.next.replace("월 ", "월\u00A0"), style = Type.strong, color = palette.accent)
+                // 글자만 있는 버튼이라 안쪽 여백만큼 당겨 위 글과 왼쪽을 맞춘다.
+                r.cal?.let { cal -> Box(Modifier.offset(x = (-12).dp)) { TextAction("달력에 담기") { noCalendar = !openCalendar(context, cal, r.asOf) } } }
+            }
+            if (noCalendar) Text("달력 앱을 찾지 못했어요.", style = Type.small, color = palette.sub)
             if (r.nowVaries) VariesTag()
             Divider()
             Text(if (r.minor) "아이에게 꼭 필요한 기운" else "나에게 꼭 필요한 기운", style = Type.label, color = palette.sub)
             Text(r.need, style = Type.strong, color = palette.title)
+            if (r.needWhy.isNotEmpty()) Text(r.needWhy, Modifier.offset(y = (-6).dp), style = Type.small, color = palette.sub)
             Text(r.habit, style = Type.item, color = palette.body)
             if (r.needVaries) VariesTag()
         }

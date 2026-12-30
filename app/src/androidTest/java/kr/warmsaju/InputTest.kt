@@ -12,12 +12,15 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.SavedStateHandle
@@ -47,6 +50,23 @@ class InputTest {
 
     private fun show(person: Person? = samples[0], engine: SajuEngine = this.engine) =
         rule.setContent { SajuTheme { InputScreen("a", person, engine, emptyList(), { left = true }) { out = it } } }
+
+    @Test fun 이혼과_사별을_나누어_묻는다() {
+        show()
+        rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("이혼"))
+        rule.onNodeWithText("이혼").assertIsDisplayed()
+        rule.onNodeWithText("사별").assertIsDisplayed()
+        rule.onNodeWithText("이혼·사별").assertDoesNotExist()
+    }
+
+    @Test fun 전에_이혼_사별로_저장한_사람은_다시_고를_때까지_그대로다() {
+        show(samples[0].copy(marital = "이혼·사별"))
+        rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("이혼·사별"))
+        rule.onNodeWithText("이혼·사별").assertIsOn()
+        rule.onNodeWithText("사별").performClick()
+        rule.onNodeWithText("저장").performClick()
+        rule.runOnIdle { assertEquals("사별", out?.marital) }
+    }
 
     @Test fun 음력으로만_바꿔도_나가기_전에_묻는다() {
         show()

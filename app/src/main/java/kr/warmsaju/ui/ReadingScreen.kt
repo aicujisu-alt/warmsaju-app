@@ -55,6 +55,7 @@ import kr.warmsaju.data.MonthRow
 import kr.warmsaju.data.Pair2
 import kr.warmsaju.data.Report
 import kr.warmsaju.data.YearRow
+import kr.warmsaju.data.timeLabel
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -112,7 +113,7 @@ fun ReadingScreen(name: String, report: Report, index: Int, onBack: () -> Unit, 
             }
             // 옛 표시는 이름만 늘어놓고, 궁금한 것만 펼쳐 읽는다.
             val signs = s.name == "옛 책에 나오는 표시"
-            (if (signs) groups.take(1) else groups).forEach { g -> item { BlockGroup(g, report.bestTime) } }
+            (if (signs) groups.take(1) else groups).forEach { g -> item { BlockGroup(g, report.minor) } }
             if (signs && groups.size > 1) item { CardBox(padding = PaddingValues(vertical = 12.dp)) { groups.drop(1).forEach { SignItem(it.filterIsInstance<Block.Paragraph>()) } } }
         }
         if (part.title == "운을 여는 습관") item { Text("왜 이 기운인지는 맨 뒤 부록 '풀이 근거'에 있어요.", Modifier.padding(horizontal = 24.dp, vertical = 12.dp), style = Type.item, color = palette.sub) }
@@ -137,7 +138,7 @@ internal fun groups(blocks: List<Block>): List<List<Block>> = blocks.fold(mutabl
 }
 
 @Composable
-private fun BlockGroup(group: List<Block>, bestTime: String) {
+private fun BlockGroup(group: List<Block>, minor: Boolean) {
     when (val b = group.first()) {
         is Block.Paragraph -> CardBox {
             group.forEachIndexed { i, p -> ParagraphItem(p as Block.Paragraph, i == 0) }
@@ -149,7 +150,8 @@ private fun BlockGroup(group: List<Block>, bestTime: String) {
         is Block.Decades -> CardBox(padding = PaddingValues(12.dp)) { DecadeList(b.items) }
         is Block.Years -> CardBox(padding = PaddingValues(vertical = 12.dp)) {
             Text(b.title, Modifier.padding(horizontal = 24.dp, vertical = 10.dp).semantics { heading() }, style = Type.strong, color = palette.title)
-            b.items.forEachIndexed { i, y -> YearItem(y, i == 0, bestTime) }
+            if (b.note.isNotEmpty()) Text(b.note, Modifier.padding(horizontal = 24.dp).padding(bottom = 10.dp), style = Type.item, color = palette.body)
+            b.items.forEachIndexed { i, y -> YearItem(y, i == 0, minor) }
         }
         is Block.Months -> CardBox(padding = PaddingValues(12.dp)) {
             Text(b.title, Modifier.padding(horizontal = 12.dp, vertical = 10.dp).semantics { heading() }, style = Type.strong, color = palette.title)
@@ -207,7 +209,7 @@ private fun DecadeList(items: List<Decade>) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text(head[0], style = Type.bar, color = if (past) palette.sub else palette.title)
                 Text(head[1], style = Type.small, color = palette.sub)
-                if (d.verdict.isNotEmpty()) VerdictTag(d.verdict, d.now)
+                if (d.verdict.isNotEmpty()) VerdictTag(d.verdict, past)
                 if (d.now) Text("지금", style = Type.label, color = palette.accent)
                 if (d.varies) VariesTag()
             }
@@ -219,7 +221,7 @@ private fun DecadeList(items: List<Decade>) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun YearItem(y: YearRow, first: Boolean, bestTime: String) {
+private fun YearItem(y: YearRow, first: Boolean, minor: Boolean) {
     var open by rememberSaveable(y.year) { mutableStateOf(first) }
     Column(
         Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.semantics { stateDescription = if (open) "펼쳐짐" else "접힘" }.animateContentSize(tween(300, easing = OneEasing)).heightIn(min = 64.dp).padding(horizontal = 24.dp, vertical = 12.dp),
@@ -235,7 +237,7 @@ private fun YearItem(y: YearRow, first: Boolean, bestTime: String) {
         Text(y.topic, style = Type.item, color = palette.sub)
         if (open) {
             Text(y.todo, style = Type.body, color = palette.body)
-            if (y.`when`.isNotEmpty()) Text("$bestTime · ${y.`when`}", style = Type.strong, color = palette.accent)
+            if (y.`when`.isNotEmpty()) Text("${y.timeLabel(minor)} · ${y.`when`}", style = Type.strong, color = palette.accent)
             if (y.watch.isNotEmpty()) Text("살필 것 · ${y.watch}", style = Type.item, color = palette.body)
             Text(y.basis, style = Type.small, color = palette.sub)
         }
@@ -255,6 +257,6 @@ private fun MonthItem(m: MonthRow) {
             Text("${m.ganzhi} · ${m.tenGod} · ${m.stage}", style = Type.small, color = palette.sub)
             if (m.varies) VariesTag()
         }
-        if (m.verdict.isNotEmpty()) VerdictTag(m.verdict, m.now)
+        if (m.verdict.isNotEmpty()) VerdictTag(m.verdict)
     }
 }

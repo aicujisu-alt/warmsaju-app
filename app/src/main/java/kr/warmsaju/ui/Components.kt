@@ -266,23 +266,30 @@ fun VariesTag(modifier: Modifier = Modifier) {
     Text("시각에 따라 달라요", modifier.clip(CircleShape).border(1.dp, palette.edge, CircleShape).padding(horizontal = 10.dp, vertical = 3.dp), style = Type.small, color = palette.sub)
 }
 
-/** 길흉은 색이 아니라 모양과 글자로 나눈다. 옅은 강조색 줄 위(now)에서는 바탕에 묻히지 않게 테두리를 준다. */
-@Composable
-fun VerdictTag(verdict: String, now: Boolean = false) {
-    val (mark, fill, ink) = when (verdict) {
-        "순조" -> Triple("○", if (now) palette.card else palette.accentSoft, palette.accent)
-        "살핌" -> Triple("△", Color.Transparent, palette.title)
-        "조심" -> Triple("!", palette.title, palette.card)
-        else -> Triple("–", Color.Transparent, palette.sub)
+class VerdictLook(val mark: String, val fill: Color, val ink: Color, val edge: Color)
+
+/** 길흉은 색이 아니라 모양과 글자로 나눈다. 반가운 쪽을 채우고 조심은 테두리만 둔다. 바꿀 수 없는 지난 때는 옅은 글자로만 적는다. */
+fun verdictLook(p: Palette, verdict: String, past: Boolean = false): VerdictLook {
+    val mark = when (verdict) { "순조" -> "○"; "살핌" -> "△"; "조심" -> "!"; else -> "–" }
+    return when {
+        past -> VerdictLook(mark, Color.Transparent, p.sub, Color.Transparent)
+        verdict == "순조" -> VerdictLook(mark, p.accent, p.onAccent, p.accent)
+        verdict == "살핌" || verdict == "조심" -> VerdictLook(mark, Color.Transparent, p.title, p.title)
+        else -> VerdictLook(mark, Color.Transparent, p.sub, p.edge)
     }
+}
+
+@Composable
+fun VerdictTag(verdict: String, past: Boolean = false) {
+    val look = verdictLook(palette, verdict, past)
     Row(
         // 따로 초점을 받지 않고, 놓인 줄과 함께 읽힌다.
-        Modifier.clip(CircleShape).background(fill).border(1.dp, if (verdict == "살핌") palette.title else if (fill == Color.Transparent) palette.edge else if (now) ink else fill, CircleShape)
-            .padding(horizontal = 10.dp, vertical = 3.dp).clearAndSetSemantics { contentDescription = verdict },
+        Modifier.clip(CircleShape).background(look.fill).border(1.dp, look.edge, CircleShape)
+            .padding(horizontal = if (past) 0.dp else 10.dp, vertical = 3.dp).clearAndSetSemantics { contentDescription = verdict },
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(mark, style = Type.small.copy(fontWeight = FontWeight.Bold), color = ink)
-        Text(verdict, style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = ink)
+        Text(look.mark, style = Type.small.copy(fontWeight = FontWeight.Bold), color = look.ink)
+        Text(verdict, style = Type.small.copy(fontWeight = FontWeight.SemiBold), color = look.ink)
     }
 }
 

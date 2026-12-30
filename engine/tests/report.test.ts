@@ -77,6 +77,12 @@ test("묶음 파일은 Intl 없는 환경에서도 같은 결과를 낸다", () 
   assert.deepEqual(JSON.parse(vm.runInContext("SajuApp.lunarYear(1987)", context)).leapMonth, 6);
 });
 
+// QuickJS는 괄호를 미리 훑을 때 `${` 바로 뒤의 '/'를 나눗셈으로 읽어, 정규식에 '③' 같은 글자가 있으면 풀이를 하나도 만들지 못한다. Node는 읽으니 여기서 막는다.
+test("묶음 파일에 앱 안의 엔진이 못 읽는 꼴이 없다", () => {
+  const bad = /.{0,40}\$\{\s*\/(?![/*]).{0,40}/.exec(readFileSync(new URL("../../app/src/main/assets/engine.js", import.meta.url), "utf8"));
+  assert(!bad, bad?.[0]);
+});
+
 test("어떤 이름이든 그대로 나온다", () => {
   for (const name of ["박<b>&'\"", "O'Neil \\ $& $1", "남궁 민수"]) {
     const { name: _, ...rest } = people(1)[0];

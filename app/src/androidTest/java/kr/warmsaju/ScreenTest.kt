@@ -1,9 +1,15 @@
 package kr.warmsaju
 
+import android.content.ActivityNotFoundException
+import android.content.ContextWrapper
+import android.content.Intent
+import android.provider.CalendarContract
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -16,6 +22,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
@@ -24,6 +31,9 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 import kotlinx.coroutines.runBlocking
 import kr.warmsaju.data.Block
 import kr.warmsaju.data.Report
@@ -82,6 +92,43 @@ class ScreenTest {
         rule.onNodeWithText(first.s.plain(), useUnmergedTree = true).assertDoesNotExist()
         rule.onNode(hasStateDescription("접힘") and hasText(first.h)).performSemanticsAction(SemanticsActions.OnClick)
         rule.onNodeWithText(first.s.plain(), useUnmergedTree = true).assertExists()
+    }
+
+    @Test fun 좋은_때를_달력_앱에_채워_연다() {
+        val r = runBlocking { engine.report(samples[0], NOW) }
+        val cal = r.cal!!
+        var sent: Intent? = null
+        var missing = false
+        rule.setContent {
+            val real = LocalContext.current
+            val context = object : ContextWrapper(real) {
+                override fun startActivity(intent: Intent) { if (missing) throw ActivityNotFoundException(); sent = intent }
+            }
+            CompositionLocalProvider(LocalContext provides context) { SajuTheme { SummaryScreen(samples[0], ReportState.Ready("a", r), {}, {}, {}, {}, { _, _ -> }, {}, { r }) } }
+        }
+        rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("달력에 담기"))
+        rule.onNodeWithText("달력에 담기").performClick()
+        val i = sent!!
+        assertEquals(Intent.ACTION_INSERT, i.action)
+        assertEquals(CalendarContract.Events.CONTENT_URI, i.data)
+        assertEquals(true, i.getBooleanExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, false))
+        // 달력 앱이 시각을 한국 시간으로 읽든 세계 표준시로 읽든 같은 날이어야 한다.
+        for ((key, day) in listOf(CalendarContract.EXTRA_EVENT_BEGIN_TIME to cal.start, CalendarContract.EXTRA_EVENT_END_TIME to cal.end))
+            for (zone in listOf(ZoneOffset.UTC, ZoneId.of("Asia/Seoul"))) assertEquals(day, Instant.ofEpochMilli(i.getLongExtra(key, 0)).atZone(zone).toLocalDate().toString())
+        val text = listOf(CalendarContract.Events.TITLE, CalendarContract.Events.DESCRIPTION).joinToString(" ") { i.getStringExtra(it)!! }
+        assertEquals("이름은 달력에 적지 않는다", false, samples[0].name in text)
+        assertEquals(true, cal.title in text)
+        // 달력 앱이 없어도 앱이 멈추지 않는다.
+        missing = true
+        rule.onNodeWithText("달력에 담기").performClick()
+        rule.onNodeWithText("달력 앱을 찾지 못했어요.").assertExists()
+    }
+
+    @Test fun 요약에_필요한_기운을_고른_까닭이_보인다() {
+        val r = samples.map { runBlocking { engine.report(it, NOW) } }.first { it.needWhy.isNotEmpty() }
+        rule.setContent { SajuTheme { SummaryScreen(samples[0], ReportState.Ready("a", r), {}, {}, {}, {}, { _, _ -> }, {}, { r }) } }
+        rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(r.needWhy))
+        rule.onNodeWithText(r.needWhy).assertExists()
     }
 
     @Test fun 글자를_크게_해도_미리보기가_잘리지_않는다() {

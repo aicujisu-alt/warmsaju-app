@@ -27,6 +27,9 @@ data class YearRow(
     val watch: String, val basis: String, val verdict: String, val varies: Boolean = false,
 )
 
+/** 조심하거나 살필 해에는 결정을 권하지 않고, 꼭 정해야 할 때만 쓰라고 한다. */
+fun YearRow.timeLabel(minor: Boolean) = if (verdict == "조심" || verdict == "살핌") (if (minor) "새로 시작한다면" else "꼭 정해야 한다면") else if (minor) "새로 시작하기 좋은 때" else "결정하기 좋은 때"
+
 @Serializable
 data class MonthRow(
     val range: String, val say: String, val ganzhi: String, val tenGod: String, val stage: String, val verdict: String,
@@ -47,7 +50,7 @@ sealed interface Block {
     data class Decades(val items: List<Decade>) : Block
 
     @Serializable @SerialName("years")
-    data class Years(val title: String, val items: List<YearRow>) : Block
+    data class Years(val title: String, val note: String, val items: List<YearRow>) : Block
 
     @Serializable @SerialName("months")
     data class Months(val title: String, val items: List<MonthRow>) : Block
@@ -84,18 +87,20 @@ data class PastQuestion(val year: String, val q: String, val why: String, val ba
     val key get() = "$year $q"
 }
 
+/** 달력에 담을 때. 날짜는 YYYY-MM-DD이고 end도 들어간다. */
+@Serializable
+data class GoodTime(val title: String, val start: String, val end: String)
+
 @Serializable
 data class Report(
     val alias: String, val line: String, val lineVaries: Boolean,
     val age: Int, val minor: Boolean, val notice: String, val asOf: String,
     val pillars: List<Pillar>, val meNote: List<Span>, val elements: List<ElementCount>, val terms: List<Pair2>,
-    val me: String, val need: String, val habit: String, val needVaries: Boolean,
-    val now: List<String>, val next: String, val nowVaries: Boolean,
+    val me: String, val need: String, val needWhy: String, val habit: String, val needVaries: Boolean,
+    val now: List<String>, val next: String, val cal: GoodTime?, val nowVaries: Boolean,
     val checks: List<Check>, val basis: List<Pair2>, val past: List<PastQuestion>,
     val parts: List<Part>, val closing: String, val wit: String,
 ) {
-    val bestTime get() = if (minor) "새로 시작하기 좋은 때" else "결정하기 좋은 때"
-
     val nowNote get() = if (now.any { it.contains("조심할") || it.contains("살필") }) "나쁜 일이 정해졌다는 뜻이 아니라, 한 번 더 살펴보라는 신호예요." else ""
 
     // 마지막 '풀이 근거'는 부록이라 차례에서 세지 않는다.

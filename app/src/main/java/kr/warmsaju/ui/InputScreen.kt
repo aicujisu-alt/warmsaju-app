@@ -274,7 +274,8 @@ fun InputScreen(id: String, original: Person?, engine: SajuEngine, places: List<
         if (age == null || age >= 19) item {
             Field("지금 상황 (선택)", null, false) {
                 Text(if (age != null && age >= 65) "안 적어도 풀이는 나와요. 하는 일을 적으면 일 이야기가 상황에 맞게 바뀌어요." else "안 적어도 풀이는 나와요. 적으면 상황에 안 맞는 문장이 줄어요.", style = Type.small, color = palette.sub)
-                Chips("결혼", listOf("미혼", "기혼", "이혼·사별"), marital) { marital = it }
+                // 예전에는 이혼과 사별이 한 칸이었다. 그렇게 저장한 사람에게는 다시 고를 때까지 그 칸을 남긴다.
+                Chips("결혼", listOf("미혼", "기혼", "이혼", "사별") + listOfNotNull("이혼·사별".takeIf { original?.marital == it }), marital) { marital = it }
                 Chips("자녀", listOf("있음", "없음"), children) { children = it }
                 Chips("하는 일", listOf("직장인", "자영업·사업", "프리랜서", "학생", "전업주부", "은퇴·쉬는 중"), work) { work = it }
             }

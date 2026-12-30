@@ -39,7 +39,7 @@ val LightPalette = Palette(
     ),
 )
 
-private val DarkPalette = Palette(
+val DarkPalette = Palette(
     background = Color(0xFF010102), card = Color(0xFF17171A), title = Color(0xFFFCFCFF), body = Color(0xFFE9E9EC), sub = Color(0xFFB7B7BB),
     line = Color(0xFF3A3A3D), edge = Color(0xFF8E8E93), raised = Color(0xFF2B2B2F), track = Color(0xFF010102), error = Color(0xFFF56962), accent = Color(0xFFD9A6E8), onAccent = Color(0xFF2B1033), accentSoft = Color(0xFF36233D),
     elements = mapOf(

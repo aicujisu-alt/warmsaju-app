@@ -26,7 +26,7 @@ const viewText = (b: ViewBlock): string => {
     case "p": return b.h + join(b.s);
     case "cards": return b.title + b.items.map((c) => c.k + c.v).join("");
     case "decades": return b.items.map((d) => d.head + d.ganzhi + d.verdict + d.basis + join(d.s)).join("");
-    case "years": return b.title + b.items.map((y) => `${y.year}${y.topic}할일${y.todo}${y.when ? `결정하기좋은때${y.when}` : ""}${y.watch}${y.basis}`).join("");
+    case "years": return b.title + b.note + b.items.map((y) => `${y.year}${y.topic}할일${y.todo}${y.when ? `결정하기좋은때${y.when}` : ""}${y.watch}${y.basis}`).join("");
     case "months": return b.title + b.items.map((m) => m.range + m.say + m.ganzhi + m.tenGod + m.stage).join("");
   }
 };
@@ -64,7 +64,7 @@ test("어른이고 시각을 알면 정해 둔 까닭 말고는 빠지는 문장
   for (const { p, now, view, edits, base } of RUNS) if (!view.minor && p.hour !== undefined) {
     seen++;
     const why = new Set(edits.filter((e) => !e.to).map((e) => e.why));
-    for (const w of why) assert(["90세 이후 주의 구간", "90세 이후 구간", "85세 이후 건강 구간", "건강 조언과 부딪히는 권유", ...(p.situation ? ["처지에 맞춘 말"] : [])].includes(w), `${say(p, now)} ${w}`);
+    for (const w of why) assert(["90세 이후 주의 구간", "90세 이후 구간", "85세 이후 건강 구간", "건강 조언과 부딪히는 권유", "부록에 있는 말", ...(p.situation ? ["처지에 맞춘 말"] : [])].includes(w), `${say(p, now)} ${w}`);
     for (const n of base.notices.filter((x) => !x.startsWith("태어난 시각이 절기"))) assert(view.checks.some((c) => c.text === tone(n)), n);
   }
   assert(seen > 200);
@@ -138,7 +138,7 @@ test("경계에 태어나면 달라지는 글자를 함께 보인다", () => {
   const term = at({ year: 2019, month: 2, day: 4, hour: 12, minute: 10 }).find((c) => c.title.startsWith("절기 경계"));
   assert.deepEqual(term?.options.map((o) => o.ganzhi), ["戊戌 乙丑", "己亥 丙寅"]);
   assert.equal(at({ year: 2019, month: 2, day: 4 }).filter((c) => c.title.startsWith("절기가 바뀐 날")).length, 1);
-  assert(at({ year: 1990, month: 5, day: 6, hour: 11, minute: 35 }).some((c) => c.title.startsWith("태어난 시의 경계")));
+  assert(at({ year: 1990, month: 5, day: 6, hour: 11, minute: 35 }).some((c) => c.title === "태어난 시각이 두 시의 경계에 있어요"));
   assert(at({ year: 2001, month: 11, day: 7, hour: 23, minute: 50 }).some((c) => c.title.startsWith("밤 11시대") && c.options[1].ganzhi === "甲戌"));
   assert(at({ year: 1990, month: 5, day: 6, hour: 9, longitude: undefined }).some((c) => c.title === "태어난 곳을 몰라요"));
 });
@@ -242,7 +242,8 @@ test("새 이야기가 앞 소제목에 딸려 읽히지 않는다", () => {
       heads.forEach(([re, head], i) => { if (re.test(join(b.s))) { seen[i]++; assert.equal(h, head, `${say(p, now)}\n${join(b.s)}`); } });
     }
   }
-  assert(seen.every((n) => n > 50), String(seen));
+  // 돈 장에 남긴 빈자리 이야기는 달 자리가 정말 빈 사람(백에 하나)에게만 나온다.
+  assert(seen.every((n, i) => n > (i === 3 ? 0 : 50)), String(seen));
 });
 
 test("이름을 넣어도 되풀이 문장이 남지 않는다", () => {
@@ -301,7 +302,7 @@ test("스무 살이 넘은 학생을 청소년으로 대하지 않는다", () =>
   let seen = 0;
   for (const { p, now, view } of RUNS) if (view.age >= 20 && p.situation?.work === "학생") {
     seen++;
-    const bad = /.{0,30}(용돈|반장|선생님|부모님과 상의|이 아이|공부의 리듬).{0,20}/.exec(bodyText(view));
+    const bad = /.{0,30}(용돈|반장|선생님|부모님과 상의|(?<![가-힣])이 아이|공부의 리듬).{0,20}/.exec(bodyText(view));
     assert(!bad, `${say(p, now)}\n${bad?.[0]}`);
   }
   assert(seen > 20, String(seen));
@@ -341,15 +342,13 @@ test("'조심'인 10년마다 지킬 것과 얻는 것을 짝지어 말한다", 
   assert(ahead > 200 && here > 100 && long > 5, `${ahead} ${here} ${long}`);
 });
 
-test("마무리의 '이것 하나'는 삼가라는 말로 끝나지 않는다", () => {
+test("마무리의 올해 줄은 삼가라는 말로 끝나지 않는다", () => {
   let seen = 0;
   for (const { p, now, view } of RUNS) if (!view.minor) {
-    const line = view.parts.flatMap((x) => x.sections).flatMap((s) => s.blocks).map((b) => (b.k === "p" ? join(b.s) : "")).find((t) => t.startsWith("②"))!;
-    const year = /(\d{4})년:/.exec(line)?.[1];
-    if (!year) continue;
-    const row = timing(view).sections.flatMap((s) => s.blocks).flatMap((b) => (b.k === "years" ? b.items : [])).find((y) => y.year.startsWith(year))!;
+    const line = view.parts.flatMap((x) => x.sections).flatMap((s) => s.blocks).map((b) => (b.k === "p" ? join(b.s) : "")).find((t) => t.startsWith("③"))!;
+    const row = timing(view).sections.flatMap((s) => s.blocks).flatMap((b) => (b.k === "years" ? b.items : []))[0];
     if (row.verdict === "조심" || row.verdict === "살핌") { seen++; assert(Object.values(AFTER).some((t) => line.endsWith(tone(t))), `${say(p, now)}\n${line}`); }
-    assert(!/작게 잡으세요\.$/.test(line), `${say(p, now)}\n${line}`);
+    assert.equal(line.includes("태어난 시각을 알면"), !row.verdict, `${say(p, now)}\n${line}`);
   }
   assert(seen > 50, `${seen}`);
 });

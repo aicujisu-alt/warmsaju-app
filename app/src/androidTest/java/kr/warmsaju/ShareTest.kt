@@ -35,7 +35,7 @@ fun Report.texts(): List<String> = parts.flatMap { p ->
                 is Block.Paragraph -> listOf(b.h, b.s.plain())
                 is Block.Cards -> listOf(b.title) + b.items.flatMap { listOf(it.k, it.v) }
                 is Block.Decades -> b.items.flatMap { listOf(it.ganzhi, it.verdict, it.basis, it.s.plain()) + it.head.split(" · ") }
-                is Block.Years -> listOf(b.title) + b.items.flatMap { listOf(it.year, it.topic, it.todo, it.`when`, it.watch, it.basis, it.verdict) }
+                is Block.Years -> listOf(b.title, b.note) + b.items.flatMap { listOf(it.year, it.topic, it.todo, it.`when`, it.watch, it.basis, it.verdict) }
                 is Block.Months -> listOf(b.title) + b.items.flatMap { listOf(it.range, it.say, it.ganzhi, it.tenGod, it.stage, it.verdict) }
             }
         }
@@ -60,12 +60,12 @@ class ShareTest {
 
     /**
      * 풀이 데이터에 든 모든 글. 새 항목이 생겨도 PDF에서 빠지면 검사가 실패하게, 항목 이름을 적지 않고 통째로 훑는다.
-     * 뺀 것: 화면에도 나오지 않는 값(key, me, 블록 종류, 모르는 태어난 시)과 앱에서 누를 곳을 알리는 문장.
+     * 뺀 것: 화면에도 나오지 않는 값(key, me, cal, 블록 종류, 모르는 태어난 시)과 앱에서 누를 곳을 알리는 문장.
      */
     private fun JsonElement.strings(): List<String> = when (this) {
         is JsonArray -> if (isNotEmpty() && all { it is JsonObject && "t" in it }) listOf(joinToString("") { it.jsonObject.getValue("t").jsonPrimitive.content }) else flatMap { it.strings() }
         is JsonObject -> if (this["unknown"] == JsonPrimitive(true)) emptyList()
-            else filter { (k, v) -> k != "key" && k != "me" && !(k == "k" && v.jsonPrimitive.content in setOf("p", "cards", "decades", "years", "months")) }.values.flatMap { it.strings() }
+            else filter { (k, v) -> k != "key" && k != "me" && k != "cal" && !(k == "k" && v.jsonPrimitive.content in setOf("p", "cards", "decades", "years", "months")) }.values.flatMap { it.strings() }
         is JsonPrimitive -> if (isString) content.replace(Regex(" [^.]*'정보 수정'[^.]*\\."), "").split(" · ") else emptyList()
     }
 

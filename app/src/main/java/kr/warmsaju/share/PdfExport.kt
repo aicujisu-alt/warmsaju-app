@@ -14,6 +14,7 @@ import kr.warmsaju.data.Pillar
 import kr.warmsaju.data.Report
 import kr.warmsaju.data.Span
 import kr.warmsaju.data.elementPlain
+import kr.warmsaju.data.timeLabel
 import kr.warmsaju.ui.LightPalette
 
 // A5. 휴대폰에서 확대하지 않고 읽고, 종이에는 A4 한 장에 두 쪽씩 들어간다.
@@ -130,7 +131,7 @@ private fun drawPdf(r: Report, person: Person, hide: Boolean, pages: MutableList
     r.now.forEach { s.text("· $it" + mark(r.nowVaries)) }
     s.text(r.nowNote, 10f, SUB, before = 3f)
     s.text(r.next + mark(r.nowVaries), color = ACCENT, bold = true)
-    s.text("꼭 필요한 기운: ${r.need}. ${r.habit}" + mark(r.needVaries))
+    s.text("꼭 필요한 기운: ${r.need}. " + listOf(r.needWhy, r.habit).filter { it.isNotEmpty() }.joinToString(" ") + mark(r.needVaries))
     r.checks.filter { !hide || it.options.isEmpty() }.forEach { c ->
         subheading(s, "확인할 점 · ${c.title}")
         s.text(c.text.replace(Regex(" [^.]*'정보 수정'[^.]*\\."), "")) // 앱에서 누를 곳을 알리는 문장은 종이에 싣지 않는다.
@@ -161,7 +162,7 @@ private fun drawPdf(r: Report, person: Person, hide: Boolean, pages: MutableList
         if (p.aha.isNotEmpty()) s.text(styled(p.aha + Span(mark(p.ahaVaries))), 12.5f, TITLE, before = 8f)
         p.sections.forEach { sec ->
             heading(s, sec.title + mark(sec.varies), if (sec.name == p.title) "" else sec.name)
-            sec.blocks.forEach { block(s, it, r.bestTime) }
+            sec.blocks.forEach { block(s, it, r.minor) }
         }
         if (p.bridge.isNotEmpty()) s.text(p.bridge, 12.5f, TITLE, before = 18f)
         if (i == r.chapters - 1) s.text(r.closing, 13f, TITLE, true, 24f, align = center)
@@ -203,7 +204,7 @@ private fun heading(s: Sheet, title: String, over: String = "") {
 
 private fun subheading(s: Sheet, title: String) = s.text(title, 11f, TITLE, true, 14f, keep = 60f)
 
-private fun block(s: Sheet, b: Block, bestTime: String) {
+private fun block(s: Sheet, b: Block, minor: Boolean) {
     when (b) {
         is Block.Paragraph -> {
             if (b.h.isNotEmpty()) subheading(s, b.h)
@@ -220,10 +221,11 @@ private fun block(s: Sheet, b: Block, bestTime: String) {
         }
         is Block.Years -> {
             subheading(s, b.title)
+            s.text(b.note, before = 3f)
             b.items.forEach { y ->
                 subheading(s, title(y.year, verdict(y.verdict), y.topic) + mark(y.varies))
                 s.text(y.todo, before = 3f)
-                if (y.`when`.isNotEmpty()) s.row(Cell(bestTime, 96f, color = SUB), Cell(y.`when`, WIDTH - 96f, color = ACCENT, bold = true), before = 3f)
+                if (y.`when`.isNotEmpty()) s.row(Cell(y.timeLabel(minor), 96f, color = SUB), Cell(y.`when`, WIDTH - 96f, color = ACCENT, bold = true), before = 3f)
                 if (y.watch.isNotEmpty()) s.row(Cell("살필 것", 96f, color = SUB), Cell(y.watch, WIDTH - 96f), before = 3f)
                 s.text(y.basis, 10f, SUB, before = 2f)
             }

@@ -110,6 +110,7 @@ export function adapt(parts: Part[], r: SajuResult): { parts: Part[]; edits: Edi
         if (sec.no === 2 && /^(적합한 일|잘 맞지 않는 일)/.test(all)) return drop("19세 미만", all), null;
         if (sec.no === 4 && !/^(부모|형제)/.test(all) && LOVE.test(all)) return drop("19세 미만", all), null;
         if (sec.no === 4 && /^(결혼·배우자|자녀)/.test(all)) return drop("19세 미만", all), null;
+        if (sec.no === 4 && /^(부모|형제)/.test(all)) return { ...b, s }; // 다음 층(story.ts)이 아이의 글로 통째로 바꾼다.
         const before = labelOnly(s);
         s = childSafe(s);
         if (!before && labelOnly(s) && s.length) return drop("19세 미만", join(s)), null;

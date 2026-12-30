@@ -28,7 +28,7 @@ export function people(count: number, seed = 1): SajuInput[] {
       if (!leap) { s = (s + 7919) % 2147483648; continue; }
       p.month = leap; p.leap = true;
     }
-    if (rnd() < 0.4) p.situation = { marital: pick(["미혼", "기혼", "이혼·사별"] as const), children: pick(["있음", "없음"] as const), work: pick(["직장인", "자영업·사업", "프리랜서", "학생", "전업주부", "은퇴·쉬는 중"] as const) };
+    if (rnd() < 0.4) p.situation = { marital: pick(["미혼", "기혼", "이혼", "사별", "이혼·사별"] as const), children: pick(["있음", "없음"] as const), work: pick(["직장인", "자영업·사업", "프리랜서", "학생", "전업주부", "은퇴·쉬는 중"] as const) };
     if (rnd() < 0.1) delete p.name;
     out.push(p);
   }
