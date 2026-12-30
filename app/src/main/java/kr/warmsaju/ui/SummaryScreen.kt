@@ -128,7 +128,7 @@ private fun PartRow(title: String, p: Part, seen: Boolean, onClick: () -> Unit) 
                 Text(title, style = Type.label, color = palette.accent)
                 if (seen) Icon(painterResource(R.drawable.ic_check), "읽음", Modifier.size(14.dp), tint = palette.accent)
             }
-            Text(p.preview, style = Type.item, color = palette.title, maxLines = 3)
+            Text(p.preview, style = Type.item, color = palette.title)
             // 장이 많은 부는 무엇이 들어 있는지도 알린다.
             if (p.sections.size >= 4) Text(p.sections.joinToString(" · ") { it.name }, style = Type.small, color = palette.sub)
             if (p.previewVaries) VariesTag(Modifier.padding(top = 4.dp))

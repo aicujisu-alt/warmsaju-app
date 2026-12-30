@@ -1,8 +1,11 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { calculateSaju } from "../../../warmsaju/src/calculate.ts";
+import { splitBranchClashes } from "../../../warmsaju/src/hap.ts";
+import { NAME } from "../src/app.ts";
 import type { Block, Span } from "../src/report.ts";
 import { STEM_ELEMENT } from "../src/policy.ts";
+import { AFTER, KEEP, KEEP_CHILD } from "../src/story-text.ts";
 import { tone } from "../src/tone.ts";
 import { build, toView, type View, type ViewBlock } from "../src/view.ts";
 import { NOW, people } from "./people.ts";
@@ -12,8 +15,9 @@ const letters = (s: string) => s.replace(/[^가-힣一-龥0-9A-Za-z①-⑳]/g, "
 const day = (y: number, m: number, d: number) => Date.UTC(y, m - 1, d, 3);
 // 11~1월은 문구가 다른 '연말 분기'라 평소 날짜를 함께 돌린다.
 const DATES = [NOW, day(2027, 2, 3), day(2027, 2, 4), day(2027, 5, 20), day(2026, 10, 31), day(2026, 11, 1)];
-const anon = (n: number, seed: number) => people(n, seed).map(({ name, ...p }) => p as Parameters<typeof toView>[0]);
-const RUNS = DATES.flatMap((ms, i) => anon(120, 100 + i).map((p) => ({ p, now: new Date(ms), ...toView(p, new Date(ms)) })));
+// 절반은 이름을 넣는다. 이름이 있으면 엔진이 '당신' 대신 'OO님'으로 써서 문장이 달라진다.
+const sample = (n: number, seed: number) => people(n, seed).map(({ name, ...p }, i) => ({ ...p, ...((i >> 3) % 2 ? { name: NAME } : {}) }) as Parameters<typeof toView>[0]);
+const RUNS = DATES.flatMap((ms, i) => sample(120, 100 + i).map((p) => ({ p, now: new Date(ms), ...toView(p, new Date(ms)) })));
 const timing = (v: View) => v.parts.find((p) => p.title === "시기와 흐름")!;
 const say = (p: object, now: Date) => `${JSON.stringify(p)} ${now.toISOString()}`;
 
@@ -172,7 +176,7 @@ test("조심할 10년 안의 순조로운 해에는 두 흐름을 잇는 말이 
     assert.equal(rows.filter((y) => y.todo.includes("숨통이 트여요")).length, within.length ? 1 : 0, say(p, now));
     if (!within.length || view.age > 85) continue; // 아흔 넘어 시작하는 10년은 칸이 없다.
     seen++;
-    assert(blocks.some((b) => (b.k === "p" && /숨통이 트여요\. 꼭 정할 일은/.test(join(b.s))) || (b.k === "decades" && b.items.some((d) => /숨통이 트여요\. 꼭 정할 일은/.test(join(d.s))))), say(p, now));
+    assert(blocks.some((b) => (b.k === "p" && /숨통이 트여요\. 미뤄도 되는 일은/.test(join(b.s))) || (b.k === "decades" && b.items.some((d) => /숨통이 트여요\. 미뤄도 되는 일은/.test(join(d.s))))), say(p, now));
   }
   assert(seen > 50, String(seen));
 });
@@ -223,4 +227,149 @@ test("이미 알려진 사주와 같다", () => {
   assert.equal(pillars(2024, 2, 4, 12), "癸卯 乙丑 戊戌 戊午"); // 입춘(17:27) 전
   assert.equal(pillars(2024, 2, 4, 18), "甲辰 丙寅 戊戌 辛酉"); // 입춘 뒤
   assert.equal(pillars(1984, 2, 5, 12), "甲子 丙寅 己巳 庚午");
+});
+
+// ── 2026-12-30 레드팀 P0 ──
+const bodyText = (v: View) => v.parts.map((x) => [join(x.aha), ...x.sections.flatMap((s) => s.blocks).map(viewText)].join("\n")).join("\n");
+
+test("새 이야기가 앞 소제목에 딸려 읽히지 않는다", () => {
+  const heads: [RegExp, string][] = [[/가장 빛나는 환경은/, "힘이 나는 곳"], [/(기운이 \d+개(씩으)?로? 가장 많아요|기운이 많은 편이에요|기운에 (\d+개씩 )?고르게 나뉘어)/, "다섯 기운으로 보면"], [/진단이 아니/, "꼭 알아 두세요"], [/^사주의 .*'비어 있는 자리'에 걸려/, "비어 있는 자리"]];
+  const seen = heads.map(() => 0);
+  for (const { p, now, view } of RUNS) for (const s of view.parts.flatMap((x) => x.sections)) {
+    let h = "";
+    for (const b of s.blocks) if (b.k === "p") {
+      if (b.h) h = b.h;
+      heads.forEach(([re, head], i) => { if (re.test(join(b.s))) { seen[i]++; assert.equal(h, head, `${say(p, now)}\n${join(b.s)}`); } });
+    }
+  }
+  assert(seen.every((n) => n > 50), String(seen));
+});
+
+test("이름을 넣어도 되풀이 문장이 남지 않는다", () => {
+  assert(RUNS.some(({ p }) => p.name) && RUNS.some(({ p }) => !p.name));
+  for (const { p, now, view } of RUNS) {
+    const bad = /.{0,40}(의 재물 패턴|에게 더 잘 맞는 재물 전략).{0,10}/.exec(bodyText(view));
+    assert(!bad, `${say(p, now)}\n${bad?.[0]}`);
+  }
+});
+
+test("다듬지 않은 메모와 어긋난 '이에요'가 없다", () => {
+  for (const { p, now, view } of RUNS) {
+    const text = bodyText(view);
+    const memo = /.{0,30}(비어 인연이 옅|자수성가 경향|영역의 공허|자립이 중요\.).{0,10}/.exec(text);
+    assert(!memo, `${say(p, now)}\n${memo?.[0]}`);
+    for (const m of text.matchAll(/.{0,20}([가-힣])이에요/g)) assert((m[1].charCodeAt(0) - 0xac00) % 28, `${say(p, now)}\n${m[0]}`);
+  }
+});
+
+test("'변화가 잦은 짜임'은 충이 둘 이상일 때만 말하고, 아니면 걸린 글자를 댄다", () => {
+  const KO = Object.fromEntries([..."甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥"].map((c, i) => [c, "갑을병정무기경신임계자축인묘진사오미신유술해"[i]]));
+  const AT = { "태어난 해": "year", "태어난 달": "month", "태어난 날": "day", "태어난 시": "hour" } as const;
+  let many = 0, named = 0;
+  for (const { p, now, view, base: { r } } of RUNS) if (!view.minor) {
+    const text = bodyText(view), d = r.pillarDetails;
+    const n = r.stemRelations.filter((x) => x.type === "충").length + splitBranchClashes({ year: d.year.branch, month: d.month.branch, day: d.day.branch, hour: d.hour.branch }).open.length;
+    // 시각을 모르면 시각에 따라 달라지는 문단은 비우므로, 있을 때만 맞는지 본다.
+    const said = text.includes("변화가 잦은 짜임");
+    if (said || p.hour !== undefined) assert.equal(said, n >= 2, `${say(p, now)} 충 ${n}`);
+    if (n >= 2) many++;
+    for (const m of text.matchAll(/(태어난 [해달날시])의 ([가-힣])\((.)\)[과와] (태어난 [해달날시])의 ([가-힣])\((.)\)/g)) {
+      named++;
+      for (const [at, ko, hanja] of [m.slice(1, 4), m.slice(4, 7)]) {
+        const pillar = d[AT[at as keyof typeof AT]];
+        assert([pillar.stem, pillar.branch].includes(hanja) && KO[hanja] === ko, `${say(p, now)} ${m[0]}`);
+        assert(p.hour !== undefined || at !== "태어난 시", `${say(p, now)} ${m[0]}`);
+      }
+    }
+  }
+  assert(many > 50 && named > 100, `${many} ${named}`);
+});
+
+test("지난 기한을 주지 않고, 미루라는 말에는 날짜가 정해진 일의 예외를 붙인다", () => {
+  const seen = [0, 0, 0];
+  for (const { p, now, view } of RUNS) {
+    const text = bodyText(view);
+    for (const [m, age] of text.matchAll(/(\d+)세(?:가 되기)? 전에/g)) { seen[0]++; assert(Number(age) > view.age, `${say(p, now)} 만 ${view.age}세 '${m}'`); }
+    for (const [m] of text.matchAll(/(?:\d세까지는|큰돈이 드는 일은) 한 박자 늦추고[^.]*\.[^.]*\./g)) if (!view.minor) { seen[1]++; assert(/날짜가 정해진 일은/.test(m), `${say(p, now)}\n${m}`); }
+    for (const [m] of text.matchAll(/숨통이 트여요\.[^.]*\./g)) { seen[2]++; assert(/기한이 있는 일은 제때/.test(m), `${say(p, now)}\n${m}`); }
+    for (const [m] of text.matchAll(/[^.]*부업[^.]*\./g)) assert(/규정/.test(m), `${say(p, now)}\n${m}`);
+  }
+  assert(seen.every((n) => n > 30), String(seen));
+});
+
+test("스무 살이 넘은 학생을 청소년으로 대하지 않는다", () => {
+  let seen = 0;
+  for (const { p, now, view } of RUNS) if (view.age >= 20 && p.situation?.work === "학생") {
+    seen++;
+    const bad = /.{0,30}(용돈|반장|선생님|부모님과 상의|이 아이|공부의 리듬).{0,20}/.exec(bodyText(view));
+    assert(!bad, `${say(p, now)}\n${bad?.[0]}`);
+  }
+  assert(seen > 20, String(seen));
+});
+
+const cells = (v: View) => timing(v).sections.flatMap((s) => s.blocks).flatMap((b) => (b.k === "decades" ? b.items : []));
+
+test("부모와 자녀를 글자 수로 단정하지 않고, 자녀가 없으면 자녀 이야기를 하지 않는다", () => {
+  let grown = 0, child = 0, none = 0;
+  for (const { p, now, view } of RUNS) {
+    const all = JSON.stringify(view);
+    assert(!/부모를 뜻하는 글자가 없|손길을 뜻하는 글자는 없|기대어 크기보다|자녀운은|인연의 때를 기다리/.test(all), say(p, now));
+    if (all.includes("도움을 기다리기보다 먼저 해 보는 힘")) { grown++; assert(!view.minor, say(p, now)); }
+    if (all.includes("혼자 해 보려는 마음이 이른 아이예요")) { child++; assert(view.minor, say(p, now)); }
+    if (!view.minor && p.situation?.children === "없음") { none++; assert(!/자녀/.test(all), `${say(p, now)}\n${/.{0,60}자녀.{0,60}/.exec(all)?.[0]}`); }
+  }
+  assert(grown > 20 && child > 5 && none > 50, `${grown} ${child} ${none}`);
+});
+
+test("'조심'인 10년마다 지킬 것과 얻는 것을 짝지어 말한다", () => {
+  const gains = Object.values(KEEP).flat(), childGains = Object.values(KEEP_CHILD);
+  let ahead = 0, here = 0, long = 0;
+  for (const { p, now, view } of RUNS) {
+    const all = cells(view), at = all.findIndex((d) => d.now), used: string[] = [];
+    all.forEach((d, i) => {
+      if (d.verdict !== "조심" || i < at) return;
+      const young = view.minor && parseInt(d.head) < 19, text = d.now ? bodyText(view) : join(d.s);
+      const found = (young ? childGains : gains).filter((g) => text.includes(tone(g)));
+      assert(found.length, `${say(p, now)}\n${d.head}: ${join(d.s)}`);
+      if (d.now) here++; else { ahead++; used.push(found[0]); }
+    });
+    assert(new Set(used).size >= Math.min(used.length, 2), `${say(p, now)}\n같은 말만 되풀이한다: ${used[0]}`);
+    const text = JSON.stringify(view);
+    assert(!text.includes("당분간은") && !text.includes("숨 고르기 좋은 때"), say(p, now));
+    if (text.includes("못 간다는 뜻이 아니라")) long++;
+  }
+  assert(ahead > 200 && here > 100 && long > 5, `${ahead} ${here} ${long}`);
+});
+
+test("마무리의 '이것 하나'는 삼가라는 말로 끝나지 않는다", () => {
+  let seen = 0;
+  for (const { p, now, view } of RUNS) if (!view.minor) {
+    const line = view.parts.flatMap((x) => x.sections).flatMap((s) => s.blocks).map((b) => (b.k === "p" ? join(b.s) : "")).find((t) => t.startsWith("②"))!;
+    const year = /(\d{4})년:/.exec(line)?.[1];
+    if (!year) continue;
+    const row = timing(view).sections.flatMap((s) => s.blocks).flatMap((b) => (b.k === "years" ? b.items : [])).find((y) => y.year.startsWith(year))!;
+    if (row.verdict === "조심" || row.verdict === "살핌") { seen++; assert(Object.values(AFTER).some((t) => line.endsWith(tone(t))), `${say(p, now)}\n${line}`); }
+    assert(!/작게 잡으세요\.$/.test(line), `${say(p, now)}\n${line}`);
+  }
+  assert(seen > 50, `${seen}`);
+});
+
+test("아이의 풀이에 거친 말과 어른의 상담 말투가 없다", () => {
+  const bad = /썩듯|도망가지|폭발|갉아먹|꺼지는 느낌|한계에 다다|긴장돼|억울한|압도감|버거워하는 거죠|자기 비판|안주해|배신|퍼포먼스|에너지 관리|감정 경계|경계를 설정|패턴|정산하지|저 아이[이은]/;
+  const seen = new Set<string>();
+  for (const { p, now, view } of RUNS) if (view.minor) {
+    seen.add(view.alias);
+    const all = view.parts.map((x) => join(x.aha) + x.preview + x.sections.map((s) => s.title + "\n" + s.blocks.map(viewText).join("\n")).join("\n")).join("\n");
+    assert(!bad.test(all), `${say(p, now)}\n${new RegExp(`.{0,40}(${bad.source}).{0,40}`).exec(all)?.[0]}`);
+  }
+  assert.equal(seen.size, 10);
+});
+
+test("부록의 표시는 저마다 이름을 단다", () => {
+  const signs: Record<string, RegExp> = { 역마살: /집에 못 붙어 있는 팔자/, 화개살: /예술적 감각, 철학적 사유/, 천을귀인: /뜻밖의 도움을 받는 별/ };
+  const seen: Record<string, number> = { 역마살: 0, 화개살: 0, 천을귀인: 0 };
+  for (const { p, now, view } of RUNS) for (const s of view.parts.flatMap((x) => x.sections)) if (s.name === "옛 책에 나오는 표시") for (const b of s.blocks) if (b.k === "p") {
+    for (const [name, about] of Object.entries(signs)) if (about.test(join(b.s))) { seen[name]++; assert.equal(b.h.split(" · ")[0], name, `${say(p, now)}\n${join(b.s)}`); assert(!join(b.s).startsWith(name + "(") && !join(b.s).startsWith(name + "이 "), join(b.s)); }
+  }
+  assert(Object.values(seen).every((n) => n > 20), JSON.stringify(seen));
 });

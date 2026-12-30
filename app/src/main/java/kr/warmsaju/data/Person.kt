@@ -53,5 +53,6 @@ data class Person(
     }
 }
 
-fun clockText(hour: Int, minute: Int) =
+/** 정오는 '오후 12:00'이라고 하면 밤으로 읽는 사람이 있다. */
+fun clockText(hour: Int, minute: Int) = if (hour == 12 && minute == 0) "낮 12:00" else
     "${if (hour < 12) "오전" else "오후"} ${if (hour % 12 == 0) 12 else hour % 12}:${minute.toString().padStart(2, '0')}"

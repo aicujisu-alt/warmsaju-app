@@ -110,7 +110,10 @@ fun ReadingScreen(name: String, report: Report, index: Int, onBack: () -> Unit, 
                     if (s.varies) VariesTag(Modifier.padding(top = 8.dp))
                 }
             }
-            groups.forEach { g -> item { BlockGroup(g, report.bestTime) } }
+            // 옛 표시는 이름만 늘어놓고, 궁금한 것만 펼쳐 읽는다.
+            val signs = s.name == "옛 책에 나오는 표시"
+            (if (signs) groups.take(1) else groups).forEach { g -> item { BlockGroup(g, report.bestTime) } }
+            if (signs && groups.size > 1) item { CardBox(padding = PaddingValues(vertical = 12.dp)) { groups.drop(1).forEach { SignItem(it.filterIsInstance<Block.Paragraph>()) } } }
         }
         if (part.title == "운을 여는 습관") item { Text("왜 이 기운인지는 맨 뒤 부록 '풀이 근거'에 있어요.", Modifier.padding(horizontal = 24.dp, vertical = 12.dp), style = Type.item, color = palette.sub) }
         if (part.bridge.isNotEmpty()) item { Text(part.bridge, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp), style = Type.opening, color = palette.title) }
@@ -128,8 +131,8 @@ private fun SectionChip(name: String, on: Boolean, onClick: () -> Unit) {
     }
 }
 
-private fun groups(blocks: List<Block>): List<List<Block>> = blocks.fold(mutableListOf<MutableList<Block>>()) { out, b ->
-    if (b is Block.Paragraph && out.lastOrNull()?.last() is Block.Paragraph) out.last().add(b) else out.add(mutableListOf(b))
+internal fun groups(blocks: List<Block>): List<List<Block>> = blocks.fold(mutableListOf<MutableList<Block>>()) { out, b ->
+    if (b is Block.Paragraph && b.h.isEmpty() && out.lastOrNull()?.last() is Block.Paragraph) out.last().add(b) else out.add(mutableListOf(b))
     out
 }
 
@@ -152,6 +155,23 @@ private fun BlockGroup(group: List<Block>, bestTime: String) {
             Text(b.title, Modifier.padding(horizontal = 12.dp, vertical = 10.dp).semantics { heading() }, style = Type.strong, color = palette.title)
             b.items.forEach { MonthItem(it) }
         }
+    }
+}
+
+@Composable
+private fun SignItem(sign: List<Block.Paragraph>) {
+    val name = sign.first().h
+    var open by rememberSaveable(name) { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth().clickable(role = Role.Button) { open = !open }.semantics { stateDescription = if (open) "펼쳐짐" else "접힘" }.animateContentSize(tween(300, easing = OneEasing)).heightIn(min = 56.dp).padding(horizontal = 24.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(name, Modifier.weight(1f), style = Type.strong, color = palette.title)
+            Icon(painterResource(R.drawable.ic_down), null, Modifier.size(16.dp).rotate(if (open) 180f else 0f), tint = palette.sub)
+        }
+        if (open) sign.forEach { if (it.s.isNotEmpty()) Rich(it.s) }
+        if (sign.any { it.varies }) VariesTag()
     }
 }
 

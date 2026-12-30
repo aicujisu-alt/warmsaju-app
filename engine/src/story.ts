@@ -1,12 +1,14 @@
 // 판정은 그대로 두고 말만 바꾸는 층. 계산 기록처럼 읽히던 문장을 생활 이야기로 옮기고,
 // 나이·처지·시각 모름에 맞지 않는 글을 고치거나 뺀다(설계 §11의 2차 평가). 바꾼 문장은 모두 edits에 남긴다.
+import { BRANCH_PAIR_RELATION_RULES, HANJA_TO_KO_BRANCH, HEAVENLY_STEMS, HEAVENLY_STEMS_KO } from "../../../warmsaju/src/constants.ts";
 import { coreFrame } from "../../../warmsaju/src/core-frame.ts";
 import { fiveYearRows, next12Months, wolunOf } from "../../../warmsaju/src/five-year.ts";
 import { deriveElementGroups, judgeGanzhi } from "../../../warmsaju/src/fortune.ts";
 import { tieredVerdictLabel } from "../../../warmsaju/src/html.ts";
+import { splitBranchClashes } from "../../../warmsaju/src/hap.ts";
 import { SINSAL_DETAIL } from "../../../warmsaju/src/report-content.ts";
 import { josa } from "../../../warmsaju/src/text.ts";
-import type { GanzhiFortune, SajuResult, WolunItem } from "../../../warmsaju/src/types.ts";
+import type { GanzhiFortune, PillarKey, SajuResult, WolunItem } from "../../../warmsaju/src/types.ts";
 import { ELEMENT_NAME, isMinor, STEM_ELEMENT, type Edit } from "./policy.ts";
 import type { Block, Part, Section, Span } from "./report.ts";
 import { join, lines, replace, sentences, slice, tidy } from "./spans.ts";
@@ -68,6 +70,7 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
     out = replace(out, /(년)은 겉으로는 ([^,.]*?에너지)[이가], 바탕에는 ([^,.]*?에너지)[이가] 흐르는 해예요/, (_, y, a, b) => `${y}에는 ${together(flow(a), flow(b))}`);
     if (marital === "이혼·사별" || age >= 65) out = replace(out, /직장·자리의 화두와 함께 인연·배우자 관련 일이 앞으로 나오는 해입니다\. 만남이든 [^.]*\./, "맡은 몫과 가까운 사람들 이야기가 함께 늘어나는 해예요. 부탁을 받으면 내 몸부터 살펴보고 답하세요.");
     if (retired) out = each(out, T.RETIRED);
+    if (children === "없음") out = each(out, T.CHILDLESS);
     return each(out, T.TIMING);
   };
 
@@ -78,7 +81,7 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
   const goodYears = () => five.filter((y) => y.verdict === "길").slice(0, 2).map((y) => `${y.year}년`);
   // 조심할 10년 안에 든 순조로운 해. 시각을 모르면 판정이 갈려서 잇지 않는다.
   const relief = (d?: (typeof decades)[number]) => (d && !unknown && !minor && d.fortune.verdict === "흉" ? five.filter((y) => y.verdict === "길" && y.age >= d.startAge && y.age <= d.endAge).map((y) => y.year) : []);
-  const reliefText = (d?: (typeof decades)[number]) => { const ys = relief(d).slice(0, 2).map((y) => `${y}년`); return ys.length ? ` 그 안에서도 ${josa(ys.join("과 "), "은/는")} 숨통이 트여요. 꼭 정할 일은 그때로 모으고, 크기는 작게 잡으세요.` : ""; };
+  const reliefText = (d?: (typeof decades)[number]) => { const ys = relief(d).slice(0, 2).map((y) => `${y}년`); return ys.length ? ` 그 안에서도 ${josa(ys.join("과 "), "은/는")} 숨통이 트여요. 미뤄도 되는 일은 그때로 잡고, 기한이 있는 일은 제때 정하고, 크기는 작게 잡으세요.` : ""; };
   const peaks = (s: Span[]): Span[] => {
     // 여든다섯이 넘어 시작하는 10년을 준비하라고 하지 않는다. 범위는 엔진(genPeaks)과 같게 앞으로 30년이다.
     const ahead = decades.filter((d) => d.endAge >= age && d.endAge > 15 && d.startAge <= age + 30 && (d.startAge < 85 || isNow(d)));
@@ -96,11 +99,25 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
       out.push({ t: `${best.fortune.verdict === "평" ? "가장 고른 10년은" : "가장 힘을 받는 10년은"} ` }, ...span(best), { t: "예요. " });
       const first = best.startAge >= 65 ? "그때 누릴 건강과 여윳돈" : T.USE[group(best)];
       out.push({ t: isNow(best) ? (age >= 60 ? "미뤄 둔 즐거움 하나를 지금 시작해 보세요. " : "벼르던 일 하나를 지금 시작해 보세요. ") : far ? `${first}부터 천천히 쌓아 가면 돼요. ` : `${first}부터 지금 쌓아 두세요. ` });
-    } else out.push({ t: "당분간은 크게 벌이기보다 가진 것을 지키는 쪽이 편한 흐름이에요. " });
+    } else {
+      const good = decision(r);
+      out.push({ t: "긴 오르막이라 속도를 줄이는 편이 맞아요. 못 간다는 뜻이 아니라, 천천히 갈수록 덜 잃는다는 뜻이에요. " });
+      if (good) out.push({ t: good.now ? "지금부터 " : "가까이는 " }, { t: good.now ? good.to : good.range, b: true }, { t: `${good.now ? "까지가" : "이"} 숨통이 트이는 때예요. ` });
+    }
     if (hard !== best && hard.fortune.verdict !== "길") {
       out.push({ t: `${hard.fortune.verdict === "흉" ? "힘을 아낄 10년은" : "숨을 고를 10년은"} ` }, ...span(hard), { t: `예요. ${isNow(hard) ? "지금은" : `${hard.startYear}년이 오기 전에`} ${(age >= 60 ? T.PREPARE_SENIOR : T.PREPARE)[group(hard)]}` });
     }
     return out;
+  };
+
+  // '조심'인 10년마다 지킬 것 하나와 얻는 것 하나를 짝지운다. 앞에서 짚은 어려움과 같은 쪽으로 고르고, 한 사람에게 같은 말을 되풀이하지 않는다.
+  const kept = new Set<string>();
+  const keepSay = (text: string, d: (typeof decades)[number], young: boolean): string => {
+    const bad = (young ? T.SCENE_CHILD : T.SCENE).bad;
+    const group = Object.keys(bad).find((g) => bad[g].some((t) => text.includes(t))) ?? TEN_GROUP[d.branchTenGod] ?? "비겁";
+    const bank = young ? [T.KEEP_CHILD[group]] : T.KEEP[group], say = bank.find((t) => !kept.has(t)) ?? bank[0];
+    kept.add(say);
+    return say;
   };
 
   // ── 지금 날짜와 어긋나는 말 ──
@@ -199,10 +216,12 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
       return replace(y, /^(② .*?)(\d{4})년(\([^)]*\))?: (.*)$/m, (_, head, year, __, todo) => {
         // 스무 살 뒤의 해가 뽑혔으면, 보호자가 곁에서 도울 수 있는 가장 가까운 해로 바꾼다.
         if (minor && !kids.has(+year)) [[year, todo]] = [...kids].map(([y, t]) => [String(y), t]);
-        const small = decades.some((d) => relief(d).includes(+year)) ? " 큰 흐름은 힘을 아끼는 때라, 크기는 작게 잡으세요." : "";
-        return `${head}${year}년: ${kids.get(+year) ?? todo}${small}`;
+        const small = decades.some((d) => relief(d).includes(+year)) ? " 큰 흐름은 힘을 아끼는 때라, 작게 시작하는 편이 오래가요." : "";
+        const row = minor ? undefined : five.find((x) => x.year === +year);
+        return `${head}${year}년: ${kids.get(+year) ?? todo}${small}${row?.verdict === "흉" ? ` ${T.AFTER[row.group]}` : ""}`;
       });
     });
+    if (children === "없음") s = change("처지에 맞춘 말", s, (x) => each(x, T.CHILDLESS));
     // 여덟 글자를 다 아는 것처럼 세지 않는다.
     if (unknown) s = change("시각 모름", s, (x) => {
       const y = cut(x, /태어난 시 자리/);
@@ -236,7 +255,9 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
     if (sec.no === 13 && minor) return sec.blocks.forEach((b) => drop("19세 미만", b)), null;
     // 부딪히는 글자 이야기가 여럿이면 안심시키는 말로 시작하는 한 문단으로 모은다. 아이에게는 하나라도 쉬운 말로 바꾼다.
     const hits = sec.no === 4 ? sec.blocks.filter((b) => CLASHES.some((x) => x.test(plain(b)))) : [];
-    const one = hits.length < (minor ? 1 : 2) ? "" : minor ? T.CLASH_ONE.child
+    // '변화가 잦은 짜임'은 충이 둘 이상일 때만 하는 말이다. 그때만 엔진이 '충돌이 많다는 것은'을 붙인다.
+    const many = hits.some((b) => /^충돌이 많다는 것은/.test(plain(b)));
+    const one = hits.length < (minor ? 1 : 2) ? "" : minor ? T.CLASH_ONE.child : !many ? caught(r, unknown)
       : T.CLASH_ONE.open + (hits.some((b) => CLASHES[0].test(plain(b))) ? T.CLASH_ONE.mind : "") + (hits.some((b) => CLASHES[1].test(plain(b))) ? T.CLASH_ONE.move : "") + T.CLASH_ONE.close;
     const blocks = sec.blocks.flatMap((b): Block[] => {
       if (one && hits.includes(b)) return fold("한 문단으로 모은 말", b, one), b === hits[0] ? [p(one)] : [];
@@ -253,13 +274,21 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
         if (sec.no === 5 && parseInt(all) >= 85) return drop("85세 이후 건강 구간", b), [];
         if (sec.no === 9 && minor && /^(직장과 자리|역할과 자리|나란히 설|돈이 |배움이 )/.test(all)) return fold("19세 미만", b, nowChild), [];
         if (sec.no === 12 && minor && b === sec.blocks[0] && sec.blocks.length > 1) return drop("19세 미만", b), [];
-        if (sec.no === 4 && children === "없음" && /^자녀 — /.test(all)) return drop("처지에 맞춘 말", b), [];
         if (sec.no === 13 && /^도화\(사왕지\)/.test(all) && sec.blocks.some((x) => /^년살/.test(plain(x)))) return fold("되풀이", b, sentences([{ t: SINSAL_DETAIL.년살.note }]).map(join)[0]), [];
         if (sec.no === 5 && minor && /^(나이대별 흐름|\d+~\d+세)/.test(all)) return drop("19세 미만", b), [];
         const s = paragraph(sec.no === 13 ? change("겁주지 않는 말", b.s, stars) : b.s, sec);
+        // 이름 없이 이어지는 표시에도 이름을 달아, 앞 표시에 딸려 읽히지 않게 한다.
+        const star = sec.no === 13 && /^(역마살|화개살|천을귀인)(?:\([^)]*\))?이 (두 곳이나 )?있습니다\. /.exec(join(s));
+        if (star) {
+          edits.push({ why: "앱에 맞춘 말", from: star[0], to: star[1] });
+          return [{ ...b, s: [{ t: star[1] + (star[2] ? " · 두 곳" : ""), b: true }, { t: " — " }, ...slice(s, star[0].length)] }];
+        }
         return s.length ? [{ ...b, s }] : [];
       }
-      if (b.k === "list" && unknown) { const items = b.items.filter((t) => !HOUR_WORDS.test(t) || (drop("시각 모름", { k: "list", items: [t] }), false)); return items.length ? [{ ...b, items }] : []; }
+      if (b.k === "list") {
+        const items = b.items.filter((t) => !unknown || !HOUR_WORDS.test(t) || (drop("시각 모름", { k: "list", items: [t] }), false));
+        return items.length ? [{ ...b, items: items.map((t) => join(change("앱에 맞춘 말", [{ t }], (x) => each(x, children === "없음" ? [...T.PLAIN, ...T.CHILDLESS] : T.PLAIN)))) }] : [];
+      }
       if (b.k === "cards" && sec.no === 2 && retired) return [{ ...b, title: "필요한 기운과 가까운 분야" }];
       if (b.k === "decades") return [{ ...b, items: b.items.filter((d) => {
         const start = parseInt(d.age);
@@ -278,6 +307,7 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
           return [{ t: say + (tail ? ` ${tail}` : "") }];
         });
         else if (item.endAge <= 15) s = change("19세 미만", s, (x) => replace(replace(x, "만들어지던 유년기.", "만들어지는 시기예요."), "자라난 환경과 분위기가 마음에 새겨지던 무렵이에요.", "집안 분위기가 마음에 오래 남으니, 편안한 하루를 만들어 주세요."));
+        if (!d.now && d.verdict === "주의" && item.endAge >= age && s.length) s = change("조심할 10년에 얻는 것", s, (x) => [...x, { t: ` ${keepSay(join(x), item, child)}` }]);
         if (!d.now) s = change("조심할 10년 안의 순조로운 해", s, (x) => (x.length && reliefText(item) ? [...x, { t: reliefText(item) }] : x));
         if (d.now && !s.length) s = [{ t: "지금 걷는 10년이에요. 자세한 이야기는 바로 아래 '지금 이 순간'에 있어요." }];
         // 글 없이 '주의'만 남은 칸에는 딱지도 붙이지 않는다.
@@ -324,6 +354,7 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
       return [b];
     });
     if (sec.no === 9 && minor && nowChild) blocks.push(p(nowChild));
+    if (sec.no === 9 && blocks.length) { const d = decades.find(isNow); if (d?.fortune.verdict === "흉") blocks.push(p(keepSay(blocks.map(plain).join(" "), d, minor && d.startAge < 19))); }
     if (sec.no === 9 && blocks.length) { const say = reliefText(decades.find(isNow)); if (say) blocks.push(p(say.trim())); }
     // 순조로운 10년인데 몸은 쉬어 갈 때면, 두 말이 부딪히지 않게 잇는다.
     if (sec.no === 5 && decades.find(isNow)?.fortune.verdict === "길") blocks.forEach((b) => { if (b.k === "p" && /★지금/.test(join(b.s)) && /한풀 꺾여|예전만큼|재충전|쉼표/.test(join(b.s))) b.s = tidy([...b.s, { t: ` ${T.EASE}` }]); });
@@ -336,7 +367,7 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
     if (sec.no === 11 && samjaeNote) blocks.push(p(samjaeNote));
     if (sec.no === 4 && marital === "이혼·사별") return { ...sec, name: "가까운 사람들", title: T.TITLES[sec.title] ?? sec.title, blocks };
     if (sec.no === 13) return { ...sec, name: "옛 책에 나오는 표시", title: "성향과 조심할 점을 적어 둔 메모", blocks };
-    return blocks.length ? { ...sec, title: T.TITLES[sec.title] ?? sec.title, blocks } : null;
+    return blocks.length ? { ...sec, title: (minor ? T.TITLES_CHILD[sec.title] : undefined) ?? T.TITLES[sec.title] ?? sec.title, blocks } : null;
   };
   const stars = (s0: Span[]): Span[] => {
     // 이름·뜻·주의를 한 문단으로 잇는다. '주의할 점'이 이름처럼 되풀이되지 않게 한다.
@@ -384,6 +415,26 @@ const GEUK_GROUP: Record<string, string> = { 관격: "관성", 재격: "재성",
 const PAST_NOTE = "지나온 10년이 어떤 시절이었는지도 칸마다 적었어요. 그때를 떠올리며 읽어 보세요.";
 // 부딪히거나 조이는 글자를 말하는 문단들. [0]은 마음속, [1]은 바깥의 변화다.
 const CLASHES = [/두 글자가 정면으로 맞서는 자리|두 번이나 정면으로 부딪힌다/, /바탕에 깔린 글자끼리도 정면으로|한번 흔들렸다 다시 짜이는|^충돌이 많다는 것은/, /서로 조이는 사이의 글자|소모와 엇갈림|미묘한 불편함/];
+// 충이 하나뿐이거나 없는 사람에게는 걸린 글자를 대고 말한다. 태어난 날에 걸린 사이는 무거운 것 하나만 고른다.
+const PILLAR: Record<PillarKey, string> = { year: "태어난 해", month: "태어난 달", day: "태어난 날", hour: "태어난 시" };
+function caught(r: SajuResult, unknown: boolean): string {
+  const d = r.pillarDetails, known = (k: PillarKey) => !unknown || k !== "hour";
+  const stem = (k: PillarKey) => `${PILLAR[k]}의 ${HEAVENLY_STEMS_KO[HEAVENLY_STEMS.indexOf(d[k].stem as (typeof HEAVENLY_STEMS)[number])]}(${d[k].stem})`;
+  const branch = (k: PillarKey) => `${PILLAR[k]}의 ${HANJA_TO_KO_BRANCH[d[k].branch]}(${d[k].branch})`;
+  const say = (a: string, b: string, text: string) => `${josa(a, "과/와")} ${josa(b, "이/가")} ${text}`;
+  const out: string[] = [], done: PillarKey[] = [];
+  for (const { type, pillars: [a, b] } of r.stemRelations) if (type === "충" && known(a) && known(b)) out.push(say(stem(a), stem(b), T.CAUGHT.stem));
+  for (const [a, b] of splitBranchClashes({ year: d.year.branch, month: d.month.branch, day: d.day.branch, hour: d.hour.branch }).open) if (known(a) && known(b)) {
+    out.push(say(branch(a), branch(b), T.CAUGHT.branch));
+    done.push(a, b);
+  }
+  for (const key of ["형", "해", "원진", "파"] as const) {
+    const pairs = BRANCH_PAIR_RELATION_RULES.find((x) => x.key === key)!.pairs;
+    const other = (["month", "year", "hour"] as const).find((k) => known(k) && !(done.includes("day") && done.includes(k)) && pairs.some((x) => x.join() === `${d.day.branch},${d[k].branch}` || x.join() === `${d[k].branch},${d.day.branch}`));
+    if (other) { out.push(say(branch("day"), branch(other), T.CAUGHT[key])); break; }
+  }
+  return out.join(" ");
+}
 // 엔진 daeunTheme이 쓰는 말
 const THEME = /(책임과 시험을 감당하는|자리와 인정을 쌓아가는|활동하고 거두는|표현하고 만들어내는|배우고 안으로 채우는|독립과 경쟁 속에서 나를 세우는|조용히 안을 다지는) (?=10년이|무난한|흐름이)/;
 

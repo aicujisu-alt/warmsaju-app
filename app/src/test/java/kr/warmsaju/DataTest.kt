@@ -58,7 +58,8 @@ class DataTest {
         assertNull(input["hour"]); assertNull(input["minute"]); assertNull(input["longitude"])
         assertNull(person.engineInput(hideName = true)["name"])
         assertEquals("오전 12:05", clockText(0, 5))
-        assertEquals("오후 12:00", clockText(12, 0))
+        assertEquals("낮 12:00", clockText(12, 0))
+        assertEquals("오후 12:01", clockText(12, 1))
         assertEquals("오후 11:59", clockText(23, 59))
     }
 

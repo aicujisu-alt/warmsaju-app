@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.security.MessageDigest
+import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import kr.warmsaju.data.Person
 import kr.warmsaju.data.SajuEngine
@@ -42,5 +43,9 @@ class EngineTest {
         assertTrue(!hidden.toString().contains("홍길동"))
         assertEquals(6, engine.lunarYear(1987).leapMonth)
         assertEquals("SolarDate(year=1987, month=8, day=6)", engine.toSolar(1987, 6, 12, true).toString())
+        val t = System.nanoTime()
+        assertEquals("BirthHour(name=미시, from=870, to=990, at=930)", engine.hours(LocalDate.of(1988, 7, 15), null).single { it.name == "미시" }.toString())
+        Log.i("EngineTest", "열두 시 ${(System.nanoTime() - t) / 1_000_000}ms")
+        assertEquals("BirthHour(name=미시, from=810, to=930, at=870)", engine.hours(LocalDate.of(1990, 7, 15), 126.98).single { it.name == "미시" }.toString())
     }
 }

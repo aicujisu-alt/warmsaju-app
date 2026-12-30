@@ -11,7 +11,7 @@ import { adapt, ELEMENT_NAME, isMinor, STEM_ELEMENT, type Edit } from "./policy.
 import { toReport, type Block, type Card, type Decade, type MonthRow, type Part, type Report, type Span, type YearRow } from "./report.ts";
 import { join, lines, sentenceRanges, sentences, slice } from "./spans.ts";
 import { decision, tell } from "./story.ts";
-import { BRIDGE, CHILD, HABIT, HABIT_CHILD, ING, ING_CHILD, PAST, PAST_WITH } from "./story-text.ts";
+import { BRIDGE, CHILD, CHILDLESS, HABIT, HABIT_CHILD, ING, ING_CHILD, PAST, PAST_WITH } from "./story-text.ts";
 import { josa } from "../../../warmsaju/src/text.ts";
 import { toneAll } from "./tone.ts";
 
@@ -370,6 +370,10 @@ export function toView(input: Input, now: Date) {
   const { base, need } = unknown ? usual(hours) : { base: build(input, now), need: [] };
   const { r, report } = base;
   const minor = isMinor(r);
+  const childless = (row: ReturnType<typeof pastRow>) => {
+    const say = (t: string) => (r.input.situation?.children === "없음" ? CHILDLESS.reduce((x, [from, to]) => x.replace(from, to), t) : t);
+    return { ...row, q: say(row.q), why: say(row.why) };
+  };
   const parts = viewParts(base.parts, minor), edits = [...base.edits];
   if (unknown) markVaries(parts, hours.map((h) => viewParts(h.parts, minor)), edits);
   const differs = (f: (x: Report) => unknown) => hours.some((h) => JSON.stringify(f(h.report)) !== JSON.stringify(f(report)));
@@ -406,7 +410,7 @@ export function toView(input: Input, now: Date) {
       basis: basis(base, unknown, now),
       // 시각을 모르면 태어난 시를 근거로 한 지난 해는 묻지 않는다.
       past: report.past.map((q, i) => ({ q, h: r.advanced.pastHighlights[i] })).filter(({ h }) => !(unknown && h.basis.type === "충" && h.basis.pillar === "hour"))
-        .map(({ q, h }) => ({ ...pastRow(h, q), varies: differs((x) => x.past.some((y) => y.year === q.year && y.q === q.q)) || undefined })),
+        .map(({ q, h }) => ({ ...childless(pastRow(h, q)), varies: differs((x) => x.past.some((y) => y.year === q.year && y.q === q.q)) || undefined })),
       parts: parts.map((p) => ({ ...p, title: (minor ? { "나라는 사람": "어떤 아이일까요" } : { "나라는 사람": "나는 어떤 사람" } as Record<string, string>)[p.title] ?? (p.title === "때" ? "시기와 흐름" : p.title) })),
       closing: minor ? report.closing.replace("당신만의", "아이만의") : report.closing,
       wit: minor || r.currentAge < 20 ? "" : STEM_WIT[r.dayStem][1].split(" — ")[0],

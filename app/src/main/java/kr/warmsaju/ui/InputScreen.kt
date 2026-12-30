@@ -5,6 +5,7 @@ import android.os.Build
 import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.NumberPicker
 import android.widget.TimePicker
 import androidx.activity.compose.BackHandler
@@ -79,15 +80,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.children
+import androidx.core.widget.doAfterTextChanged
 import java.text.BreakIterator
 import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.Period
 import java.util.Locale
+import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kr.warmsaju.KOREA
 import kr.warmsaju.R
+import kr.warmsaju.data.BirthHour
 import kr.warmsaju.data.LunarYear
 import kr.warmsaju.data.Person
 import kr.warmsaju.data.Place
@@ -116,6 +120,10 @@ fun checkBirth(digits: String, lunar: Boolean, leap: Boolean, lunarYear: LunarYe
     if (d !in 1..last) return BirthCheck(leapPossible = possible, error = "${y}년 음력 ${if (leap && possible) "윤" else ""}${m}월은 ${last}일까지예요. 날짜를 다시 확인해 주세요.")
     return BirthCheck(leapPossible = possible)
 }
+
+/** 고른 시의 가운데 시각을 바뀐 날짜의 목록에서 다시 찾는다. 자정을 넘어 날짜가 갈리면 null이다. */
+fun sameHour(hours: List<BirthHour>, name: String, at: Int): Int? =
+    hours.filter { it.name == name }.map { it.at }.minByOrNull { abs(it - at) }?.takeIf { abs(it - at) <= 150 }
 
 
 @Composable
@@ -164,11 +172,16 @@ fun InputScreen(id: String, original: Person?, engine: SajuEngine, places: List<
     val solar = if (lunar) converted else check.solar
     val future = solar?.isAfter(today) == true
     val age = solar?.let { Period.between(it, today).years }
+    // 서머타임과 지역에 따라 시마다 시계 시각이 다르다. 날짜나 곳이 바뀌면 다시 묻고, 날짜를 아직 모르면 평소의 날로 본다.
+    val hours by produceState<List<BirthHour>?>(null, solar, longitude) { value = null; value = ask { engine.hours(solar ?: LocalDate.of(2000, 1, 1), longitude) } }
+    // 두 시간 단위로 골랐으면 고른 시를 지킨다.
+    val picked = hour?.let { it * 60 + (minute ?: 0) }
+    val time = hours.let { if (picked == null || range.isEmpty() || it == null) picked else sameHour(it, range, picked) }
 
     val nameError = if (name.isBlank()) "성명을 적어 주세요." else null
     val genderError = if (gender == null) "성별을 골라 주세요." else null
     val birthError = check.error ?: if (future) "아직 오지 않은 날이에요. 날짜를 다시 확인해 주세요." else if (lunar && engineFailed) "음력 날짜를 확인하지 못했어요. 앱을 닫았다가 다시 열어 주세요." else null
-    val timeError = if (hour == null && !timeUnknown) "시각을 고르거나 '시각을 몰라요'를 눌러 주세요." else null
+    val timeError = if (time == null && !timeUnknown) "시각을 고르거나 '시각을 몰라요'를 눌러 주세요." else null
     val placeError = if (longitude == null && !placeUnknown) "태어난 곳을 골라 주세요." else null
     val errors = listOf(nameError, genderError, birthError, timeError, placeError)
     val birthShown = birthError.takeIf { tried || digits.length == 8 || birthLeft && digits.isNotEmpty() }
@@ -198,12 +211,12 @@ fun InputScreen(id: String, original: Person?, engine: SajuEngine, places: List<
             }
             return
         }
-        if (solar == null) return // 음력 날짜를 바꾸는 중이다. 곧 끝난다.
+        if (solar == null || range.isNotEmpty() && hours == null) return // 음력 날짜나 시를 바꾸는 중이다. 곧 끝난다.
         val adult = age!! >= 19
         val draft = (original ?: Person(id = id, name = "", gender = "", year = 0, month = 0, day = 0)).copy(
             name = name.trim(), gender = gender!!, lunar = lunar, leap = useLeap,
             year = digits.take(4).toInt(), month = digits.substring(4, 6).toInt(), day = digits.drop(6).toInt(),
-            hour = if (timeUnknown) null else hour, minute = if (timeUnknown) null else minute,
+            hour = if (timeUnknown) null else time!! / 60, minute = if (timeUnknown) null else time!! % 60,
             place = if (placeUnknown) null else place, longitude = if (placeUnknown) null else longitude,
             marital = marital.takeIf { adult }, children = children.takeIf { adult }, work = work.takeIf { adult },
         )
@@ -244,7 +257,7 @@ fun InputScreen(id: String, original: Person?, engine: SajuEngine, places: List<
         }
         item {
             Field("태어난 시각", timeError.takeIf { tried }, first == 3) {
-                PickerRow(if (timeUnknown) "모름" else hour?.let { clockText(it, minute ?: 0).let { t -> if (range.isEmpty()) t else "$range ($t)" } }, "태어난 시각 고르기", !timeUnknown) { focus.clearFocus(); pickingTime = true }
+                PickerRow(if (timeUnknown) "모름" else time?.let { clockText(it / 60, it % 60).let { t -> if (range.isEmpty()) t else "$range ($t)" } }, "태어난 시각 고르기", !timeUnknown) { focus.clearFocus(); pickingTime = true }
                 CheckRow("시각을 몰라요", timeUnknown) { timeUnknown = it }
                 if (timeUnknown) Text("몰라도 괜찮아요. 태어난 시 두 글자는 비워 두고, 시각에 따라 달라지는 글에는 표시를 붙여 드릴게요.", style = Type.small, color = palette.sub)
             }
@@ -269,7 +282,7 @@ fun InputScreen(id: String, original: Person?, engine: SajuEngine, places: List<
     }
 
     if (leaving) ConfirmDialog("저장하지 않고 나갈까요?", "지금 적은 내용은 사라져요.", "나가기", { leaving = false }, cancel = "계속 쓰기") { leaving = false; onCancel() }
-    if (pickingTime) TimeSheet(hour, minute, { pickingTime = false }) { h, m, name -> hour = h; minute = m; range = name; timeUnknown = false; pickingTime = false }
+    if (pickingTime) TimeSheet(time, hours.orEmpty(), { pickingTime = false }) { h, m, name -> hour = h; minute = m; range = name; timeUnknown = false; pickingTime = false }
     if (pickingPlace) PlaceSheet(places, { pickingPlace = false }) { p ->
         place = p?.full; longitude = p?.longitude; placeUnknown = p == null; pickingPlace = false
     }
@@ -382,9 +395,11 @@ fun Sheet(onDismiss: () -> Unit, handle: Boolean = true, content: @Composable ()
 }
 
 @Composable
-private fun TimeSheet(hour: Int?, minute: Int?, onDismiss: () -> Unit, onPick: (Int, Int, String) -> Unit) {
-    var h by rememberSaveable { mutableStateOf(hour ?: 12) }
-    var m by rememberSaveable { mutableStateOf(minute ?: 0) }
+private fun TimeSheet(time: Int?, hours: List<BirthHour>, onDismiss: () -> Unit, onPick: (Int, Int, String) -> Unit) {
+    var h by rememberSaveable { mutableStateOf(time?.div(60) ?: 12) }
+    var m by rememberSaveable { mutableStateOf(time?.rem(60) ?: 0) }
+    // 처음 보이는 12시는 고른 값이 아니다. 한 번이라도 돌리거나 적어야 고른 것으로 친다.
+    var picked by rememberSaveable { mutableStateOf(time != null) }
     var picker by remember { mutableStateOf<TimePicker?>(null) }
     var byRange by rememberSaveable { mutableStateOf(false) }
     val low = lowScreen()
@@ -393,16 +408,16 @@ private fun TimeSheet(hour: Int?, minute: Int?, onDismiss: () -> Unit, onPick: (
         Column(Modifier.padding(start = 24.dp, end = 24.dp, top = if (low) 12.dp else 0.dp, bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("태어난 시각", Modifier.semantics { heading() }, style = Type.bar, color = palette.title)
-                if (!low) Text(if (byRange) "들은 시간대를 고르면 그 가운데 시각으로 넣어요." else "출생 기록에 적힌 시계 시각 그대로 골라 주세요.", Modifier.padding(top = 4.dp), style = Type.small, color = palette.sub, textAlign = TextAlign.Center)
+                if (!low) Text(if (byRange) "들은 시간대를 고르면 그 가운데 시각으로 넣어요. 서머타임이 있던 날은 그날 시계에 맞춰 늦춰 적었어요." else "출생 기록에 적힌 시계 시각 그대로 골라 주세요.", Modifier.padding(top = 4.dp), style = Type.small, color = palette.sub, textAlign = TextAlign.Center)
                 TextAction(if (byRange) "시계 시각으로 고르기" else "두 시간 단위로 고르기 (자시, 축시…)") { byRange = !byRange }
                 if (byRange) Column(Modifier.padding(vertical = 8.dp).selectableGroup()) {
-                    RANGES.forEach { (label, at) ->
-                        val on = at == h * 60 + m
+                    hours.forEach { (name, from, to, at) ->
+                        val on = picked && at == h * 60 + m
                         Box(
                             Modifier.fillMaxWidth().clip(CircleShape).background(if (on) palette.accentSoft else Color.Transparent)
-                                .selectable(on, role = Role.RadioButton) { h = at / 60; m = at % 60 }.heightIn(min = 48.dp).padding(horizontal = 16.dp),
+                                .selectable(on, role = Role.RadioButton) { h = at / 60; m = at % 60; picked = true }.heightIn(min = 48.dp).padding(horizontal = 16.dp),
                             Alignment.CenterStart,
-                        ) { Text(label, style = Type.item, color = if (on) palette.accent else palette.body) }
+                        ) { Text("$name · ${edge(from)}~${edge(to)}", style = Type.item, color = if (on) palette.accent else palette.body) }
                     }
                 } else {
                     AndroidView(
@@ -418,34 +433,32 @@ private fun TimeSheet(hour: Int?, minute: Int?, onDismiss: () -> Unit, onPick: (
                                     it.layoutParams = it.layoutParams.apply { width = (64 * resources.displayMetrics.density * resources.configuration.fontScale.coerceIn(1f, 1.5f)).toInt() }
                                 }
                                 this.hour = h; this.minute = m
-                                setOnTimeChangedListener { _, newHour, newMinute -> h = newHour; m = newMinute }
+                                setOnTimeChangedListener { _, newHour, newMinute -> h = newHour; m = newMinute; picked = true }
+                                // 자판으로 적는 동안에는 위의 알림이 오지 않는다.
+                                numberPickers().forEach { n -> n.children.filterIsInstance<EditText>().forEach { it.doAfterTextChanged { picked = true } } }
                                 picker = this
                             }
                         },
                         modifier = Modifier.padding(vertical = 8.dp),
                     )
                     // 12시는 낮과 밤을 헷갈리기 쉽다.
-                    Text(if (h == 0) "밤 12시, 자정이 막 지난 시각이에요" else if (h == 12) "낮 12시, 점심 무렵이에요" else "", style = Type.small, color = palette.accent)
+                    if (!picked) TextAction("낮 12시가 맞아요") { onPick(12, 0, "") }
+                    else Text(if (h == 0) "밤 12시, 자정이 막 지난 시각이에요" else if (h == 12) "낮 12시, 점심 무렵이에요" else "", style = Type.small, color = palette.accent)
                 }
             }
-            // 시간대를 아직 고르지 않았는데 정오로 들어가는 일이 없게 한다.
-            val chosen = RANGES.find { it.second == h * 60 + m }
-            PillBar("취소", onDismiss, "이 시각으로", enabled = !byRange || chosen != null) {
+            // 아직 고르지 않았는데 정오로 들어가는 일이 없게 한다.
+            val chosen = hours.find { it.at == h * 60 + m }
+            PillBar("취소", onDismiss, "이 시각으로", enabled = picked && (!byRange || chosen != null)) {
                 // 숫자를 자판으로 넣은 뒤 바로 누르면 아직 반영되지 않았다. 칸에서 빠져나와야 값이 들어온다.
                 val p = picker.takeIf { !byRange }
                 p?.clearFocus()
-                onPick(p?.hour ?: h, p?.minute ?: m, if (byRange) chosen!!.first.substringBefore(" ·") else "")
+                onPick(p?.hour ?: h, p?.minute ?: m, if (byRange) chosen!!.name else "")
             }
         }
     }
 }
 
-// 시계 시각으로 적은 열두 시. 자시는 자정에 날짜가 갈려 둘로 나눈다. 값은 가운데 시각(분)이다.
-private val RANGES = listOf("자시 · 밤 12:00~오전 1:30" to 45) +
-    listOf("축", "인", "묘", "진", "사", "오", "미", "신", "유", "술", "해").mapIndexed { i, name ->
-        val from = 90 + i * 120
-        "${name}시 · ${clockText(from / 60, 30)}~${clockText(from / 60 + 2, 30)}" to from + 60
-    } + ("자시 · 오후 11:30~밤 12:00" to 23 * 60 + 45)
+private fun edge(minute: Int) = if (minute % 1440 == 0) "밤 12:00" else clockText(minute / 60, minute % 60)
 
 /** 가로로 눕힌 휴대폰처럼 낮은 화면. */
 @Composable
