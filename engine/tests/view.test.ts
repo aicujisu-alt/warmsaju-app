@@ -292,7 +292,7 @@ test("지난 기한을 주지 않고, 미루라는 말에는 날짜가 정해진
   for (const { p, now, view } of RUNS) {
     const text = bodyText(view);
     for (const [m, age] of text.matchAll(/(\d+)세(?:가 되기)? 전에/g)) { seen[0]++; assert(Number(age) > view.age, `${say(p, now)} 만 ${view.age}세 '${m}'`); }
-    for (const [m] of text.matchAll(/(?:\d세까지는|큰돈이 드는 일은) 한 박자 늦추고[^.]*\.[^.]*\./g)) if (!view.minor) { seen[1]++; assert(/날짜가 정해진 일은/.test(m), `${say(p, now)}\n${m}`); }
+    for (const [m] of text.matchAll(/(?:\d세까지는 건강과 관계를 지키는|큰돈이 드는 일은 조건을 한 번 더 확인하고)[^.]*\.[^.]*\./g)) if (!view.minor) { seen[1]++; assert(/날짜가 정해진 일은/.test(m), `${say(p, now)}\n${m}`); }
     for (const [m] of text.matchAll(/숨통이 트여요\.[^.]*\./g)) { seen[2]++; assert(/기한이 있는 일은 제때/.test(m), `${say(p, now)}\n${m}`); }
     for (const [m] of text.matchAll(/[^.]*부업[^.]*\./g)) assert(/규정/.test(m), `${say(p, now)}\n${m}`);
   }
@@ -372,4 +372,18 @@ test("부록의 표시는 저마다 이름을 단다", () => {
     for (const [name, about] of Object.entries(signs)) if (about.test(join(b.s))) { seen[name]++; assert.equal(b.h.split(" · ")[0], name, `${say(p, now)}\n${join(b.s)}`); assert(!join(b.s).startsWith(name + "(") && !join(b.s).startsWith(name + "이 "), join(b.s)); }
   }
   assert(Object.values(seen).every((n) => n > 20), JSON.stringify(seen));
+});
+
+test("1월 31일부터 입춘 전날까지 요약과 해 표가 같은 해, 같은 판정을 말한다", () => {
+  for (const p of sample(40, 731)) {
+    const at = (m: number, d: number) => {
+      const v = toView(p, new Date(day(2027, m, d))).view;
+      const years = timing(v).sections.flatMap((s) => s.blocks).find((b) => b.k === "years") as Extract<ViewBlock, { k: "years" }>;
+      return { year: years.items[0].year, now: JSON.stringify(v).match(/(\d{4}년은|올해는) [^"]*흐름/)?.[0] };
+    };
+    const jan = at(1, 31);
+    assert.match(jan.year, /^2027년/);
+    for (const d of [1, 2, 3]) assert.deepEqual(at(2, d), jan, say(p, new Date(day(2027, 2, d))));
+    assert.match(at(2, 4).year, /^2027년/);
+  }
 });

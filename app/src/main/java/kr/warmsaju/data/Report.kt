@@ -32,8 +32,8 @@ fun YearRow.timeLabel(minor: Boolean) = if (verdict == "조심" || verdict == "�
 
 @Serializable
 data class MonthRow(
-    val range: String, val say: String, val ganzhi: String, val tenGod: String, val stage: String, val verdict: String,
-    val now: Boolean, val varies: Boolean = false,
+    val range: String, val say: String, val ganzhi: String, val tenGod: String = "", val stage: String = "", val verdict: String,
+    val now: Boolean, val varies: Boolean = false, val past: Boolean = false,
 )
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -91,6 +91,23 @@ data class PastQuestion(val year: String, val q: String, val why: String, val ba
 @Serializable
 data class GoodTime(val title: String, val start: String, val end: String)
 
+/** 그해 화면. 해가 바뀔 무렵이면 다가오는 해, 아니면 올해다. 태어난 시각을 몰라 말할 수 없으면 verdict가 비어 있다. */
+@Serializable
+data class YearView(
+    val year: Int, val started: Boolean, val note: String, val todo: String, val verdict: String, val varies: Boolean = false, val story: List<String>, val care: String,
+    val lead: String, val `when`: String, val cal: GoodTime?, val months: List<MonthRow>, val honest: String,
+)
+
+/** 이달 한 줄과 그 글이 맞는 마지막 날. */
+@Serializable
+data class MonthLine(val say: String, val until: String)
+
+/** 요약 맨 위의 주제 단추. 몇째 부의 몇째 장으로 갈지 엔진이 정한다. */
+@Serializable
+data class Topic(val k: String, val part: Int, val section: Int)
+
+const val CAUTION = "나쁜 일이 정해졌다는 뜻이 아니라, 한 번 더 살펴보라는 신호예요."
+
 @Serializable
 data class Report(
     val alias: String, val line: String, val lineVaries: Boolean,
@@ -100,8 +117,9 @@ data class Report(
     val now: List<String>, val next: String, val cal: GoodTime?, val nowVaries: Boolean,
     val checks: List<Check>, val basis: List<Pair2>, val past: List<PastQuestion>,
     val parts: List<Part>, val closing: String, val wit: String,
+    val topics: List<Topic>, val year: YearView, val month: MonthLine,
 ) {
-    val nowNote get() = if (now.any { it.contains("조심할") || it.contains("살필") }) "나쁜 일이 정해졌다는 뜻이 아니라, 한 번 더 살펴보라는 신호예요." else ""
+    val nowNote get() = if (now.any { it.contains("조심할") || it.contains("살필") }) CAUTION else ""
 
     /** 요약에서 태어난 시각에 따라 달라지는 곳. 표시가 셋 이상이면 하나하나 붙이지 않고 한 줄로 모은다. */
     val variesSpots: List<String> get() {

@@ -69,7 +69,8 @@ class ShareTest {
         is JsonPrimitive -> if (isString) content.replace(Regex(" [^.]*('정보 수정'|다른 쪽 풀이는)[^.]*\\."), "").split(" · ") else emptyList()
     }
 
-    private fun missing(r: Report, text: String) = Json.encodeToJsonElement(Report.serializer(), r).strings().filter { squash(it) !in text }
+    /** 새해 화면(year)과 이달 한 줄(month)은 본문의 글을 앱 화면에 맞게 다시 모은 것이라 PDF에 따로 넣지 않는다. */
+    private fun missing(r: Report, text: String) = JsonObject(Json.encodeToJsonElement(Report.serializer(), r).jsonObject - setOf("topics", "year", "month")).strings().filter { squash(it) !in text }
 
     private fun pdfText(p: Person, hide: Boolean): Pair<Report, String> = runBlocking {
         val r = engine.report(p, NOW, hideName = hide)

@@ -128,8 +128,10 @@ test("4-6 마무리는 오늘·이번 달·올해 세 줄이고, '하나만'은 
       b.k === "p" ? [b.h, join(b.s)] : b.k === "decades" ? b.items.map((d) => join(d.s)) : b.k === "years" ? b.items.map((y) => y.todo) : b.k === "months" ? b.items.map((m) => m.say) : [])]).join("\n");
     assert(!/하나만|이것 하나/.test(rest), `${who(p)}\n${/.{0,40}(하나만|이것 하나).{0,30}/.exec(rest)?.[0]}`);
     assert((lines[2].match(/한 번 더/g) ?? []).length <= 2, lines[2]);
-    // 올해 줄은 5년 표의 할 일을 그대로 되풀이하지 않는다.
-    if (!view.minor) for (const y of years(view).items) assert(!lines[2].includes(y.todo), `${lines[2]}`);
+    // 한 해의 할 일은 하나다: 올해 줄은 표 첫 줄의 할 일을 그대로 쓰고, 다른 해의 할 일은 섞지 않는다.
+    const todos = years(view).items.map((y) => y.todo.replace(/^조심할 10년[^.]*\. /, "").replace(/ (이 해엔|올해 남은 달엔) .*$/, ""));
+    if (view.year.verdict) assert(lines[2].includes(view.year.todo) && todos[0].endsWith(view.year.todo), `${lines[2]}\n${todos[0]}`);
+    for (const t of todos.slice(1)) if (t !== todos[0]) assert(!lines[2].includes(t), `${lines[2]}\n${t}`);
   }
   assert(share(ADULTS.map(({ view }) => closing(view).find((t) => t.startsWith("②"))!)) <= 0.18);
 });
@@ -151,7 +153,7 @@ test("6-2·4-4 지키는 해에는 할 일을 먼저 말하고, 좋은 때는 '�
 test("4-7 달력에 담을 날짜는 화면에 말한 좋은 때와 같고, 지난 날에서 시작하지 않는다", () => {
   const say = (d: string) => `${Number(d.slice(5, 7))}월 ${Number(d.slice(8))}일`;
   for (const { p, now, view } of ALL) {
-    if (!view.cal) { assert.match(view.next, /서두르지 않는|이어 가면 좋아요/, who(p)); continue; }
+    if (!view.cal) { assert.match(view.next, /조건을 한 번 더 확인하세요|이어 가면 좋아요/, who(p)); continue; }
     const { start, end } = view.cal;
     assert(/^\d{4}-\d\d-\d\d$/.test(start) && /^\d{4}-\d\d-\d\d$/.test(end) && start <= end, `${start} ${end}`);
     const today = new Date(now.getTime() + 9 * 3600_000).toISOString().slice(0, 10);

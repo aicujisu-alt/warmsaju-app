@@ -23,6 +23,7 @@ import kotlinx.coroutines.withContext
 import kr.warmsaju.data.PeopleStore
 import kr.warmsaju.data.Person
 import kr.warmsaju.data.Report
+import kr.warmsaju.data.keep
 import kr.warmsaju.share.cleanShared
 
 sealed interface Screen {
@@ -30,7 +31,8 @@ sealed interface Screen {
     data object About : Screen
     data class Input(val id: String) : Screen // 새 사람이면 아직 목록에 없는 번호다.
     data class Summary(val id: String) : Screen
-    data class Reading(val id: String, val part: Int) : Screen
+    data class Year(val id: String) : Screen
+    data class Reading(val id: String, val part: Int, val section: Int = 0) : Screen // section은 처음 펼칠 장
 
     // 앱이 정리됐다가 돌아와도 보던 곳을 잇도록 글자열로 저장한다.
     fun save() = when (this) {
@@ -38,7 +40,8 @@ sealed interface Screen {
         About -> "about"
         is Input -> "input/$id"
         is Summary -> "summary/$id"
-        is Reading -> "reading/$id/$part"
+        is Year -> "year/$id"
+        is Reading -> "reading/$id/$part" + if (section > 0) "/$section" else ""
     }
 
     companion object {
@@ -48,7 +51,8 @@ sealed interface Screen {
                 "about" -> About
                 "input" -> Input(p[1])
                 "summary" -> Summary(p[1])
-                "reading" -> Reading(p[1], p[2].toInt())
+                "year" -> Year(p[1])
+                "reading" -> Reading(p[1], p[2].toInt(), p.getOrNull(3)?.toInt() ?: 0)
                 else -> Home
             }
         }
@@ -88,6 +92,7 @@ class AppViewModel @JvmOverloads constructor(
     val report: StateFlow<ReportState> = _report
     private var reportKey: Pair<Person, LocalDate>? = null
     private var reportJob: Job? = null
+    private var cardJob: Job? = null
     private val writing = Mutex()
 
     init {
@@ -118,7 +123,7 @@ class AppViewModel @JvmOverloads constructor(
     /** 같은 사람을 같은 날 다시 열면 만들어 둔 풀이를 쓴다. 날짜가 바뀌면 새로 만든다. */
     fun load(id: String, retry: Boolean = false) {
         val person = person(id) ?: return
-        val key = person.copy(answers = emptyMap(), read = 0, seen = emptySet(), alias = "", line = "", engine = "") to LocalDate.now(KOREA)
+        val key = person.copy(answers = emptyMap(), read = 0, seen = emptySet(), alias = "", engine = "", monthSay = "", monthUntil = "", kept = emptyList()) to LocalDate.now(KOREA)
         if (key == reportKey && !retry) return
         // 날짜만 바뀌었으면 새 풀이가 될 때까지 보던 풀이를 둔다. 읽던 자리를 잃지 않는다.
         val keep = reportKey?.first == key.first && _report.value is ReportState.Ready
@@ -127,7 +132,9 @@ class AppViewModel @JvmOverloads constructor(
         if (!keep) _report.value = ReportState.Loading(id)
         reportJob = viewModelScope.launch {
             _report.value = try {
-                ReportState.Ready(id, engine.report(person, System.currentTimeMillis()))
+                val r = engine.report(person, System.currentTimeMillis())
+                put(person) { it.keep(r.year, key.second) }
+                ReportState.Ready(id, r)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -180,9 +187,21 @@ class AppViewModel @JvmOverloads constructor(
 
     fun ignoreSaveFailure() { _saveFailed.value = false }
 
-    /** 홈 카드에 쓰는 별명과 대표 문장. 엔진이 바뀐 사람만 다시 계산한다. */
-    private fun refreshCards() = viewModelScope.launch {
-        for (p in _people.value.orEmpty().filter { it.engine != engine.version }) {
+    /** 계산한 글을 그 사람에게 붙인다. 계산하는 동안 고쳤으면 앞 정보로 만든 글이므로 버린다. */
+    private fun put(from: Person, change: (Person) -> Person) {
+        val now = person(from.id)?.takeIf { it.engineInput() == from.engineInput() } ?: return
+        val next = change(now)
+        if (next != now) update { list -> list.map { if (it.id == from.id) next else it } }
+    }
+
+    /** 홈 카드에 쓰는 별명과 이달 한 줄. 엔진이 바뀌었거나 달이 지난 사람만 다시 계산한다. */
+    fun refreshCards() {
+        cardJob?.cancel()
+        cardJob = viewModelScope.launch { fillCards(LocalDate.now(KOREA).toString()) }
+    }
+
+    private suspend fun fillCards(today: String) {
+        for (p in _people.value.orEmpty().filter { it.engine != engine.version || it.monthUntil < today }) {
             val r = try {
                 engine.report(p, System.currentTimeMillis())
             } catch (e: CancellationException) {
@@ -190,7 +209,7 @@ class AppViewModel @JvmOverloads constructor(
             } catch (_: Exception) {
                 continue // 열어 보면 그 화면에서 오류를 알린다.
             }
-            update { list -> list.map { if (it.id == p.id) it.copy(alias = r.alias, line = r.line, engine = engine.version) else it } }
+            put(p) { it.copy(alias = r.alias, engine = engine.version, monthSay = r.month.say, monthUntil = r.month.until) }
         }
     }
 }

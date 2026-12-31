@@ -32,6 +32,7 @@ import kr.warmsaju.ui.OneScreen
 import kr.warmsaju.ui.ReadingScreen
 import kr.warmsaju.ui.SajuTheme
 import kr.warmsaju.ui.SummaryScreen
+import kr.warmsaju.ui.YearScreen
 
 class MainActivity : ComponentActivity() {
     private val vm by viewModels<AppViewModel>()
@@ -75,11 +76,12 @@ private fun Root(vm: AppViewModel) {
             Screen.Home -> {
                 HomeScreen(list, broken.isNotEmpty(), { sendFile(context, copyToShare(context, broken.last()), "application/json") }, vm::deleteBroken, { vm.open(Screen.Summary(it.id)) }, vm::add, { vm.open(Screen.Input(it.id)) }, { vm.delete(it.id) }, { vm.open(Screen.About) })
                 LaunchedEffect(Unit) { runCatching { vm.engine.warmUp() } } // 미리 켜 둔다. 오류는 풀이를 열 때 알린다.
+                LifecycleResumeEffect(Unit) { vm.refreshCards(); onPauseOrDispose {} } // 켜 둔 채 달이 바뀌었으면 카드 글을 새로 만든다.
             }
             Screen.About -> AboutScreen(vm.engine.version, vm::back)
             is Screen.Input -> InputScreen(screen.id, vm.person(screen.id), vm.engine, vm.places, vm::back, vm::save)
-            is Screen.Summary, is Screen.Reading -> {
-                val id = if (screen is Screen.Summary) screen.id else (screen as Screen.Reading).id
+            is Screen.Summary, is Screen.Year, is Screen.Reading -> {
+                val id = when (screen) { is Screen.Summary -> screen.id; is Screen.Year -> screen.id; else -> (screen as Screen.Reading).id }
                 val person = list.find { it.id == id }
                 // 목록을 읽지 못했거나 지운 사람이면 빈 화면 대신 홈으로 간다.
                 if (person == null) { LaunchedEffect(Unit) { vm.home() }; return@SaveableStateProvider }
@@ -90,13 +92,15 @@ private fun Root(vm: AppViewModel) {
                 val ready = state as? ReportState.Ready
                 if (screen is Screen.Reading && ready != null) {
                     LaunchedEffect(screen.part) { vm.read(id, screen.part) }
-                    ReadingScreen(person.name, ready.report, screen.part, vm::back) { vm.replace(Screen.Reading(id, it)) }
+                    ReadingScreen(person.name, ready.report, screen.part, vm::back, screen.section) { vm.replace(Screen.Reading(id, it)) }
                 }
-                else if (screen is Screen.Reading) OneScreen("", vm::back) { item { if (state is ReportState.Failed) FailedCard { vm.load(id, retry = true) } else Loading() } }
+                else if (screen is Screen.Year && ready != null) YearScreen(person.name, ready.report, person.kept, vm::back)
+                else if (screen !is Screen.Summary) OneScreen("", vm::back) { item { if (state is ReportState.Failed) FailedCard { vm.load(id, retry = true) } else Loading() } }
                 else SummaryScreen(
                     person, state, vm::back, { vm.open(Screen.Reading(id, it)) }, { vm.open(Screen.Input(id)) }, { vm.delete(id) },
                     { key, yes -> vm.answer(id, key, yes) }, { vm.load(id, retry = true) },
                     { hide -> vm.reportForSharing(person, hide) },
+                    { vm.open(Screen.Year(id)) }, { vm.open(Screen.Reading(id, it.part, it.section)) },
                 )
             }
         }

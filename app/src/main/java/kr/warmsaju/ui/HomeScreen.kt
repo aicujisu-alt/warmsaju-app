@@ -23,10 +23,13 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import java.time.LocalDate
+import kr.warmsaju.KOREA
 import kr.warmsaju.data.Person
+import kr.warmsaju.data.monthLine
 
 @Composable
-fun HomeScreen(people: List<Person>, storeBroken: Boolean, onSendBroken: () -> Unit, onDeleteBroken: () -> Unit, onOpen: (Person) -> Unit, onAdd: () -> Unit, onEdit: (Person) -> Unit, onDelete: (Person) -> Unit, onAbout: () -> Unit) {
+fun HomeScreen(people: List<Person>, storeBroken: Boolean, onSendBroken: () -> Unit, onDeleteBroken: () -> Unit, onOpen: (Person) -> Unit, onAdd: () -> Unit, onEdit: (Person) -> Unit, onDelete: (Person) -> Unit, onAbout: () -> Unit, today: LocalDate = LocalDate.now(KOREA)) {
     var deleting by rememberSaveable { mutableStateOf<String?>(null) }
     var dropping by rememberSaveable { mutableStateOf(false) }
     OneScreen(
@@ -51,7 +54,7 @@ fun HomeScreen(people: List<Person>, storeBroken: Boolean, onSendBroken: () -> U
             }
         }
         items(people, key = { it.id }) { p ->
-            PersonCard(p, { onOpen(p) }, { onEdit(p) }, { deleting = p.id })
+            PersonCard(p, p.monthLine(today), { onOpen(p) }, { onEdit(p) }, { deleting = p.id })
         }
     }
     if (dropping) ConfirmDialog("읽지 못한 파일을 지울까요?", "그 안의 이름과 생년월일은 되돌릴 수 없어요.", "삭제", { dropping = false }) { dropping = false; onDeleteBroken() }
@@ -63,19 +66,17 @@ fun DeleteDialog(person: Person, onDismiss: () -> Unit, onConfirm: () -> Unit) =
     ConfirmDialog("${person.name}님의 사주를 지울까요?", "지나온 해에 답한 내용도 함께 지워지고, 되돌릴 수 없어요.", "삭제", onDismiss, onConfirm = onConfirm)
 
 @Composable
-private fun PersonCard(p: Person, onOpen: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun PersonCard(p: Person, month: String, onOpen: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
     val menu = remember { mutableStateOf(false) }
     CardBox(Modifier.clip(CardShape).combinedClickable(onLongClickLabel = "수정과 삭제", onLongClick = { menu.value = true }, onClick = onOpen), padding = PaddingValues(start = 24.dp, top = 12.dp, end = 8.dp, bottom = 20.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(p.name, style = Type.bar, color = palette.title)
-                Text("${p.birthText} · ${p.timeText}", style = Type.small, color = palette.sub)
+                Text(if (p.alias.isEmpty()) p.birthText else "${p.alias} · ${p.birthText}", style = Type.small, color = palette.sub)
             }
             OverflowMenu("정보 수정" to onEdit, "삭제" to onDelete, label = "${p.name}님 옵션", state = menu)
         }
-        if (p.alias.isNotEmpty()) Column(Modifier.padding(top = 14.dp, end = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(p.alias, style = Type.section, color = palette.accent)
-            Text(p.line, style = Type.item, color = palette.body)
-        }
+        // 판정은 적지 않는다. 가족의 카드가 좋고 나쁨으로 견줘 보이지 않게 한다.
+        if (month.isNotEmpty()) Text("이달 · $month", Modifier.padding(top = 8.dp, end = 16.dp), style = Type.item, color = palette.body)
     }
 }

@@ -97,6 +97,7 @@ import kr.warmsaju.data.Person
 import kr.warmsaju.data.Place
 import kr.warmsaju.data.SajuEngine
 import kr.warmsaju.data.clockText
+import kr.warmsaju.data.editedFrom
 import kr.warmsaju.data.search
 
 /** 생년월일 여덟 자리를 살핀 결과. solar가 있으면 쓸 수 있는 날짜다. */
@@ -220,9 +221,7 @@ fun InputScreen(id: String, original: Person?, engine: SajuEngine, places: List<
             place = if (placeUnknown) null else place, longitude = if (placeUnknown) null else longitude,
             marital = marital.takeIf { adult }, children = children.takeIf { adult }, work = work.takeIf { adult },
         )
-        // 이름만 고쳤으면 답을 지키고, 사주가 달라졌으면 질문도 달라지므로 비운다.
-        val same = original != null && original.copy(name = "") == draft.copy(name = "")
-        onSave(if (same) draft else draft.copy(answers = emptyMap(), read = 0, alias = "", line = "", engine = ""))
+        onSave(draft.editedFrom(original))
     }
 
     OneScreen(

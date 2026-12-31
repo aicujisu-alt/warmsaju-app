@@ -2,7 +2,7 @@
 // 나이·처지·시각 모름에 맞지 않는 글을 고치거나 뺀다(설계 §11의 2차 평가). 바꾼 문장은 모두 edits에 남긴다.
 import { BRANCH_ELEMENT, BRANCH_PAIR_RELATION_RULES, HANJA_TO_KO_BRANCH, HEAVENLY_STEMS, HEAVENLY_STEMS_KO, TEN_GOD_GROUP } from "../../../warmsaju/src/constants.ts";
 import { coreFrame } from "../../../warmsaju/src/core-frame.ts";
-import { fiveYearRows, next12Months, wolunOf } from "../../../warmsaju/src/five-year.ts";
+import { fiveYearRows, next12Months, wolunOf, type FiveYearRow } from "../../../warmsaju/src/five-year.ts";
 import { groupsOf, judgeGanzhi } from "../../../warmsaju/src/fortune.ts";
 import { tieredVerdictLabel } from "../../../warmsaju/src/html.ts";
 import { splitBranchClashes } from "../../../warmsaju/src/hap.ts";
@@ -45,7 +45,10 @@ const HOUR_WORDS = /태어난 시 자리|자녀·아랫사람 자리/;
 const plain = (b: Block) => (b.k === "p" ? join(b.s) : "");
 
 // unknown은 태어난 시각을 모르는 사람이다. r은 가장 많이 나온 시각으로 계산한 결과라 시주에 기댄 말은 빼야 한다.
-export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: Part[]; edits: Edit[] } {
+export type MonthSay = { m: WolunItem; say: string };
+// row·todo·months는 해가 바뀔 무렵이면 다가오는 해, 아니면 올해의 것이다.
+export type Year = { row: FiveYearRow; todo: string; months: MonthSay[] };
+export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: Part[]; edits: Edit[]; year: Year } {
   const edits: Edit[] = [];
   const minor = isMinor(r), age = r.currentAge, me = STEM_ELEMENT[r.dayStem];
   const { marital, children, work } = r.input.situation ?? {};
@@ -118,8 +121,9 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
     if (best.fortune.verdict !== "흉") {
       const near = goodYears(), far = best.startAge - age > 15;
       if (far && near.length) out.push({ t: `가까이는 ` }, { t: near.join("과 "), b: true }, { t: `${decades.some((d) => relief(d).length) ? "은 숨통이 트이는" : "이 밀어 볼 만한"} 해예요. ` });
-      out.push({ t: `${best.fortune.verdict === "평" ? "가장 고른 10년은" : "가장 힘을 받는 10년은"} ` }, ...span(best), { t: "예요. " });
-      const first = best.startAge >= 65 ? "그때 누릴 건강과 여윳돈" : T.USE[group(best)];
+      // 지난 10년은 견주지 않았으니 어디까지 보고 골랐는지 밝힌다. 쉰다섯이 넘으면 여든다섯에서 끊겨 30년이 되지 않는다.
+      out.push({ t: `${age <= 55 ? "앞으로 30년 가운데" : "앞으로의 10년들 가운데"} ${best.fortune.verdict === "평" ? "가장 고른 10년은" : "가장 힘을 받는 10년은"} ` }, ...span(best), { t: "예요. " });
+      const first = elder || best.startAge >= 65 ? "그때 누릴 건강과 여윳돈" : T.USE[group(best)];
       out.push({ t: isNow(best) ? (age >= 60 ? "미뤄 둔 즐거움 하나를 지금 시작해 보세요. " : "벼르던 일 하나를 지금 시작해 보세요. ") : far ? `${first}부터 천천히 쌓아 가면 돼요. ` : `${first}부터 지금 쌓아 두세요. ` });
     } else {
       const good = decision(r);
@@ -161,26 +165,30 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
   const triple = Object.entries(T.TRIPLES).find(([set]) => [...set].every((b) => Object.values(r.pillarDetails).some((x) => x.branch === b)));
   const sameInOut = r.tenGods.month.branch === r.tenGods.day.branch;
   const quiet = "丁己壬癸".includes(r.dayStem);
-  const kids = new Map<number, string>(); // 아이의 해마다 할 일. 마무리의 '올해'도 같은 글을 쓴다.
+  const todos = new Map<number, string>(); // 해마다의 할 일. 요약과 마무리의 '올해', 그해 화면이 모두 이 글을 쓴다.
   // 해와 달의 판정 까닭. 표의 한마디를 까닭과 같은 쪽으로 고른다.
   const natal = { year: r.pillarDetails.year.branch, month: r.pillarDetails.month.branch, day: r.pillarDetails.day.branch, hour: r.pillarDetails.hour.branch };
   const fortuneOf = (ganzhi: string) => judgeGanzhi({ stem: ganzhi[0], branch: ganzhi[1], label: "세운", natal, monthBranch: natal.month, groups });
   // 글자가 합해 다른 기운으로 바뀐 때는 근거에 그 사실을 적는다.
   const merged = (f: GanzhiFortune) => { for (const x of f.reasons) { const m = /지지 (.).*? 원국의 (.*?)[과와] (.)국\(/.exec(x.text); if (m) return `${m[1]}·${m[2]} 합 → ${ELEMENT_NAME[m[3]]}`; } return ""; };
-  let lastSay = "";
-  const monthSay = (m: WolunItem): string => {
+  const monthSay = (m: WolunItem, lastSay: string): string => {
     const level = m.fortune.verdict === "길" ? 0 : tieredVerdictLabel(m.fortune) === "무난" ? 1 : 2, bank = minor ? T.MONTH_CHILD : T.MONTH;
     const own = [m.stemTenGod, m.branchTenGod];
     let gods = own;
     if (level !== 1) {
       const top = m.fortune.reasons.filter((x) => (level ? x.delta < 0 : x.delta > 0)).sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta))[0];
       const at = /사주의 ([^.]+?) 자리와 정면으로 부딪힙니다/.exec(top?.plain ?? "")?.[1];
-      if (at && T.MONTH_CLASH[at] && !(unknown && at.startsWith("자녀"))) { const say = T.MONTH_CLASH[at][minor ? 1 : 0]; if (say !== lastSay) return (lastSay = say); }
+      if (at && T.MONTH_CLASH[at] && !(unknown && at.startsWith("자녀"))) { const say = T.MONTH_CLASH[at][minor ? 1 : 0]; if (say !== lastSay) return say; }
       const el = [...(top?.plain ?? "").matchAll(/[가-힣]+\((.)\) 기운/g)].at(-1)?.[1];
       if (el) { const pair = T.PAIR[roleOf(me, el)]; gods = [...own.filter((g) => pair.includes(g)), ...pair]; }
     }
     const says = gods.map((g) => bank[g][level]);
-    return (lastSay = says.find((x) => x !== lastSay) ?? says[0]);
+    return says.find((x) => x !== lastSay) ?? says[0];
+  };
+  // 앞 달과 같은 말을 피하는 차례를 늘 한 해 앞의 첫 달부터 센다. 보는 날부터 세면 '다음 달'의 말이 그달이 되었을 때 바뀐다.
+  const monthsOf = (y: number): MonthSay[] => {
+    let last = "";
+    return [y - 1, y].flatMap((x) => (x === r.currentYear ? r.wolun : wolunOf(r, x))).map((m) => ({ m, say: (last = monthSay(m, last)) })).slice(-12);
   };
 
   // ── 마무리 ──
@@ -190,9 +198,9 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
   const turn = { said: sameInOut ? OUTER_LINE[inner] : INNER_LINE[inner], now: minor ? T.TURN_CHILD[inner] : (sameInOut ? T.TURN_OUTER : T.TURN_INNER)[inner] };
   const yearLine = (): string => {
     const row = five[0], level = tieredVerdictLabel(fortuneOf(row.basis.slice(0, 2)));
-    if (minor) return kids.get(row.year)!;
-    if (row.verdict === "흉") return `${level === "유의" ? "한 번 더 살피는" : "지키는"} 해예요. ${T.YEAR_LINE.hard[row.group]} ${T.AFTER[row.group]}`;
-    return T.YEAR_LINE[row.verdict === "길" ? "good" : "even"][row.group] + (decades.some((d) => relief(d).includes(row.year)) ? " 큰 흐름은 힘을 아끼는 때라, 작게 시작하는 편이 오래가요." : "");
+    if (minor) return todos.get(row.year)!;
+    if (row.verdict === "흉") return `${level === "유의" ? "한 번 더 살피는" : "지키는"} 해예요. ${todos.get(row.year)} ${T.AFTER[row.group]}`;
+    return `${row.verdict === "길" ? T.YEAR_GOOD[row.group] : T.YEAR_EVEN} ${todos.get(row.year)}` + (decades.some((d) => relief(d).includes(row.year)) ? " 큰 흐름은 힘을 아끼는 때라, 작게 시작하는 편이 오래가요." : "");
   };
 
   // 가족 글은 가족을 뜻하는 글자의 수와 자리로 고른다. 시각을 모르면 해·달·날의 글자만 센다.
@@ -215,6 +223,11 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
       return each([{ t: kin[1] + (kin[2] ?? ""), b: true }, { t: ` — ${family(kin[1] as "부모")}${palace ? ` ${palace[0]}` : ""}` }], resting || work === "학생" || work === "구직 중" ? T.FAMILY_REST : []);
     }) : s0;
     s = change("앱에 맞춘 말", s, (x) => each(x, T.PLAIN));
+    // 해가 바뀔 무렵에는 저무는 해를 '무르익기 쉬운 해'로 꼽지 않는다.
+    if (sec.no === 4) s = change("저무는 해", s, (x) => replace(x, / ([^.]*? 쉬운 (?:해|시기)는) ([\d, ]+)년입니다\./, (_, lead, list) => {
+      const left = list.split(", ").filter((y) => Number(y) >= five[0].year);
+      return left.length ? ` ${lead} ${left.join(", ")}년입니다.` : "";
+    }));
     const all = join(s);
     if (sec.no === 1) s = change("앱에 맞춘 말", s, (x) => {
       const q = sentences(x);
@@ -225,6 +238,8 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
     if (quiet && sec.no <= 2) s = change("서로 부딪히는 말", s, (x) => each(x, T.QUIET));
     if (sec.no === 4 && inner === "식신") s = change("앱에 맞춘 말", s, (x) => replace(x, /지속력이 약할 때가 있습니다\. .*?반복되기도 해요\./, T.LOVE_LONG));
     if (elder || age >= 65) s = change("처지에 맞춘 말", s, (x) => each(x, T.SENIOR));
+    if (elder) s = change("처지에 맞춘 말", s, (x) => each(x, T.ELDER));
+    if (elder && sec.no === 2 && /^잘 맞지 않는 일/.test(all)) s = change("처지에 맞춘 말", s, () => [{ t: "쉬이 지치는 자리", b: true }, { t: ` — ${T.TIRING[geuk] ?? T.TIRING.기타}` }]);
     if (sec.no === 2 && /^적합한 일/.test(all)) s = change("처지에 맞춘 말", s, (x) => {
       if (resting) return [{ t: "지금 해도 즐거울 일", b: true }, { t: ` — ${T.JOY[geuk] ?? T.JOY.기타}` }];
       if (geuk !== "관격") return x;
@@ -253,6 +268,7 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
     });
     if (sec.no === 9 && minor && age < 7) s = change("19세 미만", s, (x) => each(x, T.BABY));
     if (sec.no === 8 || sec.no === 9 || sec.no === 10 || sec.no === 11) s = change("생활 이야기로 옮긴 말", s, (x) => dates(scenes(x, minor)));
+    if (sec.no === 11) s = change("할 일을 하나로", s, (x) => cut(x, T.YEAR_ADVICE));
     if (sec.no === 12) s = change("용신의 까닭", s, (x) => {
       const role = roleOf(me, STEM_ELEMENT[r.advanced.yongsin[0]] ?? me);
       const y = T.NEED_WHY[role] ? replace(x, "그 힘을 덜어 흐르게 하는 이 기운이 필요합니다", T.NEED_WHY[role]) : x;
@@ -319,10 +335,10 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
         // 빈자리 이야기는 부록에 있다. 돈 장에는 직업과 이어지는 '달 자리'만 남긴다.
         if (sec.no === 3 && /'비어 있는 자리'에 걸려/.test(all)) {
           const empty = gongmangState(r, "month") === "빔" && /걸려 있습니다\.$/.test(all);
-          if (!empty) return drop("부록에 있는 말", b), [];
+          if (!empty || elder) return drop("부록에 있는 말", b), [];
           return [{ ...b, s: change("부록에 있는 말", b.s, (x) => replace(x, /사주의 태어난 .*가 '비어/, "사주의 태어난 달 자리가 '비어")) }];
         }
-        if (sec.no === 3 && /^태어난 (해|날|시) 자리는/.test(all)) return drop("부록에 있는 말", b), [];
+        if (sec.no === 3 && (elder ? /^태어난 (해|달|날|시) 자리는/ : /^태어난 (해|날|시) 자리는/).test(all)) return drop("부록에 있는 말", b), [];
         if (sec.no === 5 && parseInt(all) >= 85) return drop("85세 이후 건강 구간", b), [];
         if (sec.no === 9 && minor && /^(직장과 자리|역할과 자리|나란히 설|돈이 |배움이 )/.test(all)) return fold("19세 미만", b, nowChild), [];
         if (sec.no === 12 && minor && b === sec.blocks[0] && sec.blocks.length > 1) return drop("19세 미만", b), [];
@@ -341,6 +357,11 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
         const items = b.items.filter((t) => !unknown || !HOUR_WORDS.test(t) || (drop("시각 모름", { k: "list", items: [t] }), false));
         return items.length ? [{ ...b, items: items.map((t) => join(change("앱에 맞춘 말", [{ t }], (x) => each(x, children === "없음" ? [...T.PLAIN, ...T.CHILDLESS] : T.PLAIN)))) }] : [];
       }
+      if (b.k === "cards" && sec.no === 2 && elder && age >= 60) return [{ ...b, title: "필요한 기운과 어울리는 즐길 거리", items: b.items.map((c) => {
+        const v = T.PASTIME[/\((.)\)/.exec(c.k)![1]];
+        edits.push({ why: "처지에 맞춘 말", from: c.v, to: v });
+        return { ...c, v };
+      }) }];
       if (b.k === "cards" && sec.no === 2 && retired) return [{ ...b, title: "필요한 기운과 가까운 분야" }];
       if (b.k === "decades") return [{ ...b, items: b.items.filter((d) => {
         const start = parseInt(d.age);
@@ -374,21 +395,25 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
         return [{ ...b, items: b.items.map((y, i) => {
           const row = five[i], f = fortuneOf(/[一-龥]{2}/.exec(y.basis)![0]);
           let { todo, topic } = y;
-          for (const [from, to] of [...T.TODO, ...(resting || (age >= 65 && !own) ? T.TODO_RESTING : [])]) todo = todo.split(from).join(to);
+          for (const [from, to] of [...T.TODO, ...(resting || (age >= 65 && !own) ? T.TODO_RESTING : []), ...(elder ? T.TODO_ELDER : [])]) todo = todo.split(from).join(to);
+          if (elder) for (const [from, to] of T.TOPIC_ELDER) topic = topic.replace(from, to);
           if (minor && row.age < 20) {
             const level = row.verdict === "길" ? 0 : tieredVerdictLabel(f) === "무난" ? 1 : 2, bank = T.TODO_KIDS[row.age < 7 ? 0 : row.age < 13 ? 1 : 2];
             const [, stem, branch] = /· (..)\/(..) ·/.exec(y.basis)!;
             const own = [...new Set([row.group, TEN_GROUP[branch], TEN_GROUP[stem]])];
             const group = own.find((g) => !used.has(bank[g][level])) ?? own[0];
             used.add(bank[group][level]);
-            kids.set(row.year, bank[group][level]);
             todo = todo.replace(row.action, bank[group][level]);
             topic = `${T.TOPIC_CHILD[group]} 이야기`;
           }
+          // 좋은 달이 없는 해에도 다음 해로 미루라고 하지 않는다.
+          todo = todo.replace(/결정하기 좋은 때로 꼽을 달이 없어요 — 서두를 일이 아니면 \d+년에 다시 보셔도 늦지 않습니다\./,
+            minor ? "새로 시작하기 좋은 때로 꼽을 달이 없어요 — 하던 것을 이어 가면 돼요." : "결정하기 좋은 때로 꼽을 달이 없어요 — 정해야 할 일은 형편과 조건을 보고 정하면 돼요.");
+          todos.set(row.year, /^할 일 — (.*?)(?: (?:(?:이 해엔|올해 남은 달엔) )?(?:결정|새로 시작)하기 좋은 .*)?$/.exec(todo)![1]);
           // 조심할 10년 안의 순조로운 해는 두 표가 부딪혀 보이지 않게 한 번 이어 준다.
           if (!eased && decades.some((d) => relief(d).includes(row.year))) { eased = true; todo = todo.replace("할 일 — ", `할 일 — ${T.RELIEF} `); }
           if (todo !== y.todo) edits.push({ why: "처지에 맞춘 말", from: y.todo, to: todo });
-          if (topic !== y.topic) edits.push({ why: "19세 미만", from: y.topic, to: topic });
+          if (topic !== y.topic) edits.push({ why: minor ? "19세 미만" : "처지에 맞춘 말", from: y.topic, to: topic });
           const bank = minor ? T.WATCH_CHILD : T.WATCH, names = y.watch.replace(/^살필 것 — /, "").split(/[·,]\s*/).filter(Boolean);
           const watch = names.flatMap((n) => bank[n] ?? []).join(". ");
           if (names.length) edits.push({ why: minor ? "19세 미만" : "생활 이야기로 옮긴 말", from: names.join("·"), to: watch || samjaeNote });
@@ -397,11 +422,11 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
         }) }];
       }
       if (b.k === "months") {
-        const all = [...wolunOf(r, r.currentYear), ...wolunOf(r, r.currentYear + 1)];
+        const all = [...monthsOf(r.currentYear), ...monthsOf(r.currentYear + 1)];
         return [{ ...b, items: b.items.map((m) => {
-          const [mm, dd] = m.range.split(/[/~]/).map(Number), w = all.find((x) => x.ganzhi === m.ganzhi && Number(x.startDate.slice(5, 7)) === mm && Number(x.startDate.slice(8, 10)) === dd);
+          const [mm, dd] = m.range.split(/[/~]/).map(Number), w = all.find((x) => x.m.ganzhi === m.ganzhi && Number(x.m.startDate.slice(5, 7)) === mm && Number(x.m.startDate.slice(8, 10)) === dd);
           if (!w) throw new Error(`달을 찾지 못했다: ${m.range} ${m.ganzhi}`);
-          return { ...m, say: monthSay(w) };
+          return { ...m, say: w.say };
         }) }];
       }
       return [b];
@@ -424,7 +449,7 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
     if (sec.no === 11 && samjaeNote) blocks.push(p(samjaeNote));
     if (sec.no === 4 && alone) return { ...sec, name: "가까운 사람들", title: T.TITLES[sec.title] ?? sec.title, blocks };
     if (sec.no === 13) return { ...sec, name: "옛 책에 나오는 표시", title: "성향과 조심할 점을 적어 둔 메모", blocks };
-    return blocks.length ? { ...sec, title: (minor ? T.TITLES_CHILD[sec.title] : undefined) ?? T.TITLES[sec.title] ?? sec.title, blocks } : null;
+    return blocks.length ? { ...sec, title: (minor ? T.TITLES_CHILD : elder ? T.TITLES_ELDER : {})[sec.title] ?? T.TITLES[sec.title] ?? sec.title, blocks } : null;
   };
   const stars = (s0: Span[]): Span[] => {
     // 이름·뜻·주의를 한 문단으로 잇는다. '주의할 점'이 이름처럼 되풀이되지 않게 한다.
@@ -453,6 +478,7 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
     else if (i === 2 && minor) aha = change("19세 미만", aha, () => [{ t: T.PEOPLE_CHILD[core.group] }]);
     else if (part.title === "몸과 마음") aha = [{ t: minor ? T.MIND_CHILD[core.group] : core.group === "비겁" && "甲丙".includes(r.dayStem) ? T.MIND_OPEN : T.MIND[core.group] }];
     if (i === 0 && !minor) aha = change("앱에 맞춘 말", aha, (x) => each(x, T.FLIP_WORDS));
+    if (i === 0 && elder) aha = change("처지에 맞춘 말", aha, (x) => each(x, T.ELDER));
     if (i === 0 && elder && T.TURN_SENIOR[core.group + core.strength]) aha = change("처지에 맞춘 말", aha, (x) => replace(x, core.flip, T.TURN_SENIOR[core.group + core.strength]));
     if (i === 0 && minor && join(part.aha)) edits.push({ why: "19세 미만", from: join(part.aha), to: join(aha) });
     return { ...part, aha: seek(aha), sections: part.sections.map(section).filter((x): x is Section => !!x).map((x) => ({ ...x, blocks: x.blocks.map(seekIn) })) };
@@ -468,6 +494,7 @@ export function tell(parts: Part[], r: SajuResult, unknown: boolean): { parts: P
       { ...basis, sections: [...basis.sections.filter((x) => x !== closing), { no: 15, name: "읽는 법", title: "이 풀이를 참고하는 법", blocks: [...closing.blocks.filter(isNote), p(T.WEIGHT)] }] },
     ],
     edits,
+    year: { row: five[0], todo: seekText(todos.get(five[0].year)!), months: monthsOf(five[0].year).map((x) => ({ ...x, say: seekText(x.say) })) },
   };
 
 }

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -51,12 +52,14 @@ import kr.warmsaju.data.Part
 import kr.warmsaju.data.PastQuestion
 import kr.warmsaju.data.Person
 import kr.warmsaju.data.Report
+import kr.warmsaju.data.Topic
 import kr.warmsaju.share.openCalendar
 
 @Composable
 fun SummaryScreen(
     person: Person, state: ReportState, onBack: () -> Unit, onRead: (Int) -> Unit, onEdit: () -> Unit, onDelete: () -> Unit,
     onAnswer: (String, Boolean?) -> Unit, onRetry: () -> Unit, reportForSharing: suspend (Boolean) -> Report,
+    onYear: () -> Unit = {}, onTopic: (Topic) -> Unit = {},
 ) {
     var deleting by rememberSaveable { mutableStateOf(false) }
     var sharing by rememberSaveable { mutableStateOf(false) }
@@ -77,6 +80,7 @@ fun SummaryScreen(
                 Text(r.line.replaceFirst(", ", ",\n"), style = Type.opening.copy(lineBreak = LineBreak.Heading), color = palette.title, textAlign = TextAlign.Center)
                 if (each && r.lineVaries) VariesTag(Modifier.padding(top = 10.dp))
                 if (!each) Text("태어난 시각에 따라 달라지는 곳: ${spots.joinToString(", ")}", Modifier.padding(top = 10.dp), style = Type.small, color = palette.sub, textAlign = TextAlign.Center)
+                Topics(r, onYear, onTopic)
             }
         },
         bottom = r?.let {
@@ -125,6 +129,17 @@ fun SummaryScreen(
     }
     if (deleting) DeleteDialog(person, { deleting = false }) { deleting = false; onDelete() }
     if (sharing && r != null) ShareSheet(person, reportForSharing) { sharing = false }
+}
+
+/** 궁금한 것부터 볼 수 있게 맨 위에 두는 단추. 새해 화면만 색을 채운다. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Topics(r: Report, onYear: () -> Unit, onTopic: (Topic) -> Unit) {
+    FlowRow(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        (listOf("${r.year.year}년" to onYear) + r.topics.map { t -> t.k to { onTopic(t) } }).forEachIndexed { i, (name, go) ->
+            Box(Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = go).heightIn(min = 48.dp), Alignment.Center) { ChipLabel(name, i == 0) }
+        }
+    }
 }
 
 @Composable
@@ -178,7 +193,7 @@ private fun NowCard(r: Report, tag: Boolean) {
                 if (months.any { it.verdict.isEmpty() }) Text("빈칸은 태어난 시각을 알아야 말할 수 있는 달이에요.", style = Type.small, color = palette.sub)
             }
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.accentSoft).padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = if (r.cal == null) 16.dp else 4.dp)) {
-                Text(r.next.replace("월 ", "월\u00A0"), style = Type.strong, color = palette.accent)
+                Text(r.next.replace("월 ", "월\u00A0").replace(". ", ".\n"), style = Type.strong, color = palette.accent)
                 // 글자만 있는 버튼이라 안쪽 여백만큼 당겨 위 글과 왼쪽을 맞춘다.
                 r.cal?.let { cal -> Box(Modifier.offset(x = (-12).dp)) { TextAction("달력에 담기") { noCalendar = !openCalendar(context, cal, r.asOf) } } }
             }

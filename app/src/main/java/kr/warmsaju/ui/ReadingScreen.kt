@@ -59,16 +59,16 @@ import kr.warmsaju.data.timeLabel
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ReadingScreen(name: String, report: Report, index: Int, onBack: () -> Unit, onPart: (Int) -> Unit) = key(index) {
+fun ReadingScreen(name: String, report: Report, index: Int, onBack: () -> Unit, section: Int = 0, onPart: (Int) -> Unit) = key(index) {
     val part = report.parts[index]
     val last = index == report.parts.lastIndex
-    val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     // 이어지는 문단은 한 카드에 담고, 표와 연표는 따로 둔다.
     val sections = remember(part) { part.sections.map { it to groups(it.blocks) } }
     val jump = part.sections.size >= 4
-    // 머리말과 장 이름 줄 다음부터, 앞선 장들의 제목과 카드를 센다.
-    val starts = remember(sections) { sections.indices.map { i -> 2 + sections.take(i).sumOf { 1 + it.second.size } } }
+    // 머리말과 장 이름 줄(있을 때) 다음부터, 앞선 장들의 제목과 카드를 센다.
+    val starts = remember(sections) { sections.indices.map { i -> (if (jump) 2 else 1) + sections.take(i).sumOf { 1 + it.second.size } } }
+    val list = rememberLazyListState(if (section > 0) starts[section] else 0)
     val chips = with(LocalDensity.current) { 56.dp.roundToPx() }
     val current by remember(starts) {
         derivedStateOf { list.layoutInfo.visibleItemsInfo.firstOrNull { it.offset + it.size > chips * 2 }?.let { top -> starts.indexOfLast { it <= top.index } } ?: -1 }
@@ -126,12 +126,15 @@ fun ReadingScreen(name: String, report: Report, index: Int, onBack: () -> Unit, 
 @Composable
 private fun SectionChip(name: String, on: Boolean, onClick: () -> Unit) {
     Box(Modifier.clip(CircleShape).selectable(on, role = Role.Tab, onClick = onClick).heightIn(min = 48.dp), Alignment.Center) {
-        Text(
-            name, Modifier.clip(CircleShape).background(if (on) palette.accent else palette.card).border(1.dp, if (on) palette.accent else palette.edge, CircleShape).padding(horizontal = 14.dp, vertical = 7.dp),
-            style = Type.label, color = if (on) palette.onAccent else palette.accent, maxLines = 1,
-        )
+        ChipLabel(name, on)
     }
 }
+
+@Composable
+internal fun ChipLabel(name: String, on: Boolean) = Text(
+    name, Modifier.clip(CircleShape).background(if (on) palette.accent else palette.card).border(1.dp, if (on) palette.accent else palette.edge, CircleShape).padding(horizontal = 14.dp, vertical = 7.dp),
+    style = Type.label, color = if (on) palette.onAccent else palette.accent, maxLines = 1,
+)
 
 internal fun groups(blocks: List<Block>): List<List<Block>> = blocks.fold(mutableListOf<MutableList<Block>>()) { out, b ->
     if (b is Block.Paragraph && b.h.isEmpty() && out.lastOrNull()?.last() is Block.Paragraph) out.last().add(b) else out.add(mutableListOf(b))
@@ -257,17 +260,17 @@ private fun YearItem(y: YearRow, first: Boolean, minor: Boolean, hanja: Boolean)
 }
 
 @Composable
-private fun MonthItem(m: MonthRow, hanja: Boolean) {
+internal fun MonthItem(m: MonthRow, hanja: Boolean) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if (m.now) palette.accentSoft else palette.card).padding(horizontal = 12.dp, vertical = 10.dp).semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(m.range + if (m.now) " · 지금" else "", style = Type.label, color = palette.title)
-            Text(m.say, style = Type.item, color = palette.body)
+            Text(m.range + if (m.now) " · 지금" else "", style = Type.label, color = if (m.past) palette.sub else palette.title)
+            Text(m.say, style = Type.item, color = if (m.past) palette.sub else palette.body)
             if (hanja) Text("${m.ganzhi} · ${m.tenGod} · ${m.stage}", style = Type.small, color = palette.sub)
             if (m.varies) VariesTag()
         }
-        if (m.verdict.isNotEmpty()) VerdictTag(m.verdict)
+        if (m.verdict.isNotEmpty()) VerdictTag(m.verdict, m.past)
     }
 }
